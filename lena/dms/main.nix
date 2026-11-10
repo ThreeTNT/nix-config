@@ -89,6 +89,9 @@ in
   # - notificationOverlayEnabled: put popups on the overlay layer-shell layer so
   #   niri shows them over fullscreen windows (niri's focused fullscreen windows
   #   cover the "top" layer; critical notifications already use overlay).
+  # - use24HourClock: false for 12-hour AM/PM time (DMS defaults to 24-hour).
+  #   Applies to the bar, lock screen, and the greetd greeter (which copies
+  #   lena's DMS settings via configHome).
   home-manager.users.lena.home.activation.dmsSettingsMerge = ''
     CFG_DIR="$HOME/.config/DankMaterialShell"
     CFG="$CFG_DIR/settings.json"
@@ -103,14 +106,15 @@ in
         | .batteryMonitorTimeout = 600
         | .batteryLockTimeout = 900
         | .batterySuspendTimeout = 3600
-        | .notificationOverlayEnabled = true' "$CFG" > "$tmp"; then
+        | .notificationOverlayEnabled = true
+        | .use24HourClock = false' "$CFG" > "$tmp"; then
         mv "$tmp" "$CFG"
       else
         rm -f "$tmp"
         echo "dmsSettingsMerge: failed to update $CFG" >&2
       fi
     else
-      echo '{"acMonitorTimeout":600,"acLockTimeout":900,"acSuspendTimeout":3600,"lockBeforeSuspend":true,"batteryMonitorTimeout":600,"batteryLockTimeout":900,"batterySuspendTimeout":3600,"notificationOverlayEnabled":true}' > "$CFG"
+      echo '{"acMonitorTimeout":600,"acLockTimeout":900,"acSuspendTimeout":3600,"lockBeforeSuspend":true,"batteryMonitorTimeout":600,"batteryLockTimeout":900,"batterySuspendTimeout":3600,"notificationOverlayEnabled":true,"use24HourClock":false}' > "$CFG"
     fi
   '';
 }

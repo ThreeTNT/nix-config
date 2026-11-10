@@ -19,6 +19,7 @@
       (lib.mkIf host-config.gui playerctl)
       (lib.mkIf host-config.gui pwvucontrol)
       (lib.mkIf host-config.gui gamescope)
+      (lib.mkIf host-config.gui wl-clipboard-rs)
 
       ddcutil
       libheif
