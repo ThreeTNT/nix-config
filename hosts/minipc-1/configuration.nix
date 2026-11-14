@@ -34,6 +34,7 @@
     ./network.nix
     ./hardware.nix
     ./bootloader.nix
+    ./zerotier.nix
   ];
 
   system.stateVersion = "26.05";
