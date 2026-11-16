@@ -32,17 +32,21 @@ in
         };
         "minipc-1" = {
           User = "lena";
-          HostName = "minipc-1";
+        };
+        "vpn-proxy" = {
+          User = "lena";
         };
         "rpi" = {
           User = "lena";
           HostName = "lenas-rpi";
         };
         "hfcs" = {
+          AddressFamily = "inet";
           User = "z366zhu";
           HostName = "hfcs.csclub.uwaterloo.ca";
         };
         "neotame" = {
+          AddressFamily = "inet";
           User = "z366zhu";
           HostName = "neotame.csclub.uwaterloo.ca";
         };

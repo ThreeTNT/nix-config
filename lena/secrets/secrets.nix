@@ -12,9 +12,6 @@
         strong-password = {
           sopsFile = ./general.yaml;
         };
-        tailscale-authkey = {
-          sopsFile = ./general.yaml;
-        };
         email = {
           sopsFile = ./general.yaml;
         };
