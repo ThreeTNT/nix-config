@@ -22,8 +22,9 @@
 
   imports = [
     ../../lena/lena.nix # lena: shell + keys
-    ./lena.nix # lena: user completion (no sops on this host)
+    ./lena.nix # lena: user completion (no sops extras here)
     ./agent.nix # agent: the ops account (bash)
+    ./pia.nix # the PIA tunnel + forwarder stack (imports secrets/)
     ./network.nix
     ./hardware.nix
     ./bootloader.nix
