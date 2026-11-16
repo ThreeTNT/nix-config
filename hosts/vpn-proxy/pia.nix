@@ -207,7 +207,7 @@ EOF
     {
       "type": "mixed",
       "tag": "in",
-      "listen": "${lanIP}",
+      "listen": "0.0.0.0",
       "listen_port": ${toString listenPort},
       "users": [{"username": "$proxy_user", "password": "$proxy_pass"}]
     }
@@ -430,7 +430,7 @@ in
   };
 
   systemd.services.pia-forwarder = {
-    description = "PIA SOCKS5/HTTP forwarder (sing-box on ${lanIP}:${toString listenPort})";
+    description = "PIA SOCKS5/HTTP forwarder (sing-box on 0.0.0.0:${toString listenPort} — LAN + tailnet, user-pass auth)";
     after = [ "pia-tunnel.service" ];
     requires = [ "pia-tunnel.service" ];
     partOf = [ "pia-tunnel.service" ];
