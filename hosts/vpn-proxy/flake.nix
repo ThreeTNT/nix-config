@@ -1,0 +1,21 @@
+{ inputs, ... }:
+{
+  flake.nixosConfigurations.vpn-proxy = inputs.nixpkgs.lib.nixosSystem {
+    system = "x86_64-linux";
+
+    specialArgs = {
+      flake-inputs = inputs;
+
+      host-config = {
+        gui = false;
+        battery = false;
+        gpu = "none";
+      };
+    };
+    modules = [
+      ../../common.nix
+      ./configuration.nix
+      inputs.home-manager.nixosModules.home-manager
+    ];
+  };
+}
