@@ -20,9 +20,11 @@
   networking.nameservers = [ "1.1.1.1" "8.8.8.8" ];
   networking.dhcpcd.enable = false;
 
-  # the fleet core enables tailscale; this host opts out (no auth key, and the
-  # tailnet coordinator situation is in flux — 2026-11-15)
-  services.tailscale.enable = lib.mkForce false;
+  # fleet standard: tailscale back on (2026-11-16). No auth key configured —
+  # authenticate interactively once (`sudo tailscale up`) and the state persists.
+  # The 2026-11-15 incident was the DHCP/MAC drift, not tailscale (clean ip rule,
+  # no ts- chains) — resolved by the static identity above.
+  # services.tailscale.enable = lib.mkForce false;
 
   # LAN VM behind NAT; the PIA step will add interface-scoped rules
   networking.firewall.enable = false;
