@@ -10,11 +10,6 @@
     home.packages = with pkgs; [
       bash
 
-      nixd
-      nixfmt
-      nixfmt-tree
-      ty
-
       (lib.mkIf host-config.gui localsend)
       (lib.mkIf host-config.gui playerctl)
       (lib.mkIf host-config.gui pwvucontrol)
