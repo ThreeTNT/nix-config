@@ -12,7 +12,7 @@ Host mac
   HostName hibiscus
   User lena
 
-Host minipc-1
+Host marigold
   User lena
 
 Host neotame

@@ -1,7 +1,7 @@
-# The agent user: the automation/ops account for this host (bash, not fish).
-# Used for the PIA bring-up, the forwarder, and the live-trading client later.
+# The agent user: the automation/ops account (bash, not fish). On vpn-proxy it runs
+# the PIA bring-up, the forwarder, and the live-trading client later.
 {
-  flake.modules.nixos.vpn-proxy =
+  flake.modules.nixos.agent-user =
     { pkgs, ... }:
     {
       users.users.agent = {

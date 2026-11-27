@@ -1,5 +1,5 @@
 {
-  flake.modules.nixos.minipc-1 =
+  flake.modules.nixos.marigold =
     { ... }:
     {
       sops = {

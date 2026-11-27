@@ -1,5 +1,5 @@
 {
-  flake.modules.nixos.minipc-1 =
+  flake.modules.nixos.marigold =
     { config, ... }:
     let
       mkWifi =
@@ -27,7 +27,7 @@
         };
     in
     {
-      networking.hostName = "minipc-1";
+      networking.hostName = "marigold";
 
       networking.networkmanager = {
         enable = true;

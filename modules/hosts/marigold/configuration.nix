@@ -4,7 +4,7 @@ let
   inherit (config.flake.modules) nixos homeManager;
 in
 {
-  flake.modules.nixos.minipc-1 = {
+  flake.modules.nixos.marigold = {
     imports = [
       ./_hardware-configuration.nix
     ]
@@ -16,6 +16,7 @@ in
       nix-ld
       lena-user
       rui-user
+      agent-user
       lena-home
       lena-rbw
     ]);

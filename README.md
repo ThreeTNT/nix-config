@@ -28,6 +28,7 @@ modules/
   apps/              programs: editors, browsers, chat, gaming, ...
   lena/              lena's account, home-manager baseline, secrets, rbw
   rui/               rui's account
+  agent/             the ops/automation account
   hosts/<name>/      one directory per machine (see below)
 dots/                plain dotfiles, symlinked into ~/.config (see below)
 packages/            local derivations (callPackage'd from modules)
@@ -56,7 +57,7 @@ can't dedupe them: each is imported by exactly one of our modules.
 | host | what | system |
 | --- | --- | --- |
 | `celosia` | desktop: niri + DMS, RTX 4090, Sunshine | `nixosConfigurations.celosia` |
-| `minipc-1` | home server: zerotier, port-80 forward | `nixosConfigurations.minipc-1` |
+| `marigold` | home server: zerotier, port-80 forward | `nixosConfigurations.marigold` |
 | `vpn-proxy` | Proxmox VM: PIA WireGuard tunnel + proxy forwarder | `nixosConfigurations.vpn-proxy` |
 | `hibiscus` | MacBook | `darwinConfigurations.hibiscus` |
 
@@ -80,6 +81,8 @@ and vpn-proxy's PIA scripts reference it there.
   fastfetch, ...). Hosts add more with `home-manager.users.lena.imports`. A host that wants a
   password for lena defines the sops secret `lena-passwd` (`neededForUsers = true`).
 - **rui**: `nixos.rui-user`, a key-only wheel account with fish, bash and git.
+- **agent**: `nixos.agent-user`, the automation/ops account (bash, wheel, networking and
+  scripting tools) on marigold and vpn-proxy.
 
 ## dots/
 
