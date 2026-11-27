@@ -59,4 +59,20 @@ in
         # empty for now
       ]);
   };
+
+  # user-level tools (formerly lena/basic-linux.nix, minus the GUI bits now in gui-utils)
+  flake.modules.homeManager.basic-utils = { lib, pkgs, ... }: {
+    home.packages =
+      with pkgs;
+      [
+        bash
+        libheif
+        tmux
+        delta
+      ]
+      ++ lib.optionals pkgs.stdenv.hostPlatform.isLinux [
+        ddcutil
+        kiro-cli
+      ];
+  };
 }

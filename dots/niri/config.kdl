@@ -1,0 +1,219 @@
+input {
+    keyboard {
+        xkb {
+            layout "us"
+            model ""
+            rules ""
+            variant ""
+        }
+        repeat-delay 600
+        repeat-rate 25
+        track-layout "global"
+        numlock
+    }
+    touchpad {
+        tap
+        dwt
+        natural-scroll
+        click-method "clickfinger"
+        scroll-factor 0.700000
+    }
+    mouse {
+        accel-speed -0.350000
+        accel-profile "flat"
+    }
+}
+output "Acer Technologies XV270U X1 P501000003LBJ" {
+    background-color "#1D1011"
+    scale 1.000000
+    transform "normal"
+    mode "2560x1440@200.002000"
+}
+screenshot-path "~/Pictures/%Y-%m-%d %H-%M-%S.png"
+prefer-no-csd
+layout {
+    gaps 12
+    struts {
+        left 0
+        right 0
+        top 0
+        bottom 0
+    }
+    focus-ring { off; }
+    border {
+        width 5
+        active-gradient angle=45 from="#f0c6c6e6" relative-to="window" to="#c6a0f6e6"
+        inactive-color "#24273a96"
+    }
+    shadow {
+        on
+        offset x=0 y=4
+        softness 50
+        spread 0
+        draw-behind-window false
+        color "#000000A0"
+    }
+    default-column-width
+    center-focused-column "never"
+}
+cursor {
+    xcursor-theme "catppuccin-mocha-mauve-cursors"
+    xcursor-size 28
+}
+hotkey-overlay { skip-at-startup; }
+clipboard { disable-primary; }
+binds {
+    Mod+1 { focus-workspace 1; }
+    Mod+2 { focus-workspace 2; }
+    Mod+3 { focus-workspace 3; }
+    Mod+4 { focus-workspace 4; }
+    Mod+5 { focus-workspace 5; }
+    Mod+6 { focus-workspace 6; }
+    Mod+7 { focus-workspace 7; }
+    Mod+8 { focus-workspace 8; }
+    Mod+9 { focus-workspace 9; }
+    Mod+C { spawn "code"; }
+    Mod+Ctrl+Alt+Down { move-column-to-workspace-down; }
+    Mod+Ctrl+Alt+Up { move-column-to-workspace-up; }
+    Mod+Ctrl+Down { focus-workspace-down; }
+    Mod+Ctrl+Up { focus-workspace-up; }
+    Mod+Ctrl+WheelScrollDown cooldown-ms=150 { focus-workspace-down; }
+    Mod+Ctrl+WheelScrollUp cooldown-ms=150 { focus-workspace-up; }
+    Mod+D { spawn "nscratch" "-i" "thunderbird" "--spawn" "thunderbird" "-a"; }
+    Mod+Down { focus-window-or-workspace-down; }
+    Mod+E { spawn "firefox"; }
+    Mod+F { toggle-window-floating; }
+    Mod+F10 { maximize-column; }
+    Mod+F11 { fullscreen-window; }
+    Mod+Left { focus-column-left; }
+    Mod+P { spawn "niri" "msg" "action" "screenshot"; }
+    Mod+Q { close-window; }
+    Mod+Right { focus-column-right; }
+    Mod+S { spawn "nscratch" "-i" "Spotify" "--spawn" "spotify" "-a"; }
+    Mod+Space { spawn "dms" "ipc" "call" "spotlight" "toggle"; }
+    Mod+T { spawn "kitty"; }
+    Mod+Tab { spawn "dms" "ipc" "call" "spotlight" "toggle"; }
+    Mod+Up { focus-window-or-workspace-up; }
+    Mod+V { spawn "nscratch" "-i" "vesktop" "--spawn" "vesktop" "-a"; }
+    Mod+WheelScrollDown { focus-column-right; }
+    Mod+WheelScrollUp { focus-column-left; }
+    XF86AudioLowerVolume allow-when-locked=true { spawn "wpctl" "set-volume" "@DEFAULT_AUDIO_SINK@" "2%-"; }
+    XF86AudioMicMute allow-when-locked=true { spawn "wpctl" "set-mute" "@DEFAULT_AUDIO_SOURCE@" "toggle"; }
+    XF86AudioNext allow-when-locked=true { spawn "playerctl" "next"; }
+    XF86AudioPause allow-when-locked=true { spawn "playerctl" "play-pause"; }
+    XF86AudioPlay allow-when-locked=true { spawn "playerctl" "play-pause"; }
+    XF86AudioPrev allow-when-locked=true { spawn "playerctl" "previous"; }
+    XF86AudioRaiseVolume allow-when-locked=true { spawn "wpctl" "set-volume" "@DEFAULT_AUDIO_SINK@" "2%+"; }
+}
+workspace "scratch"
+spawn-at-startup "tailscale" "systray"
+spawn-at-startup "sh" "-c" "sleep 3 && bitwarden"
+spawn-at-startup "sh" "-c" "sleep 3 && thunderbird"
+spawn-at-startup "sh" "-c" "sleep 3 && spotify"
+spawn-at-startup "sh" "-c" "sleep 3 && vesktop"
+window-rule {
+    match title="^(Open File)(.*)$"
+    match title="^(Select a File)(.*)$"
+    match title="^(Open Folder)(.*)$"
+    match title="^(Save As)(.*)$"
+    match title="^(Library)(.*)$"
+    match title="^(File Upload)(.*)$"
+    match title="^(Location)$"
+    match title="(.*)(wants to save)$"
+    match title="(.*)(wants to open)$"
+    open-floating true
+}
+window-rule {
+    match app-id="^(com\\.saivert\\.pwvucontrol)$"
+    default-column-width { fixed 720; }
+    default-window-height { fixed 480; }
+    open-floating true
+}
+window-rule {
+    match app-id="^(org\\.prismlauncher\\.PrismLauncher)$"
+    default-column-width { fixed 1280; }
+    default-window-height { fixed 960; }
+    open-floating true
+}
+window-rule {
+    match app-id="^(CurseForge)$"
+    default-column-width { fixed 1500; }
+    default-window-height { fixed 900; }
+    open-floating true
+}
+window-rule {
+    match app-id="^(steam)$" title="^(Steam)$"
+    default-column-width { fixed 1500; }
+    default-window-height { fixed 900; }
+    open-floating true
+}
+window-rule {
+    match app-id="^(steam)$" title="^(Friends List)$"
+    default-column-width { fixed 500; }
+    default-window-height { fixed 900; }
+    open-floating true
+}
+window-rule {
+    match app-id="^(bitwarden)$"
+    default-column-width { fixed 1280; }
+    default-window-height { fixed 960; }
+    open-floating true
+}
+window-rule {
+    match app-id="^(thunderbird)$" title="^Write: "
+    default-column-width { fixed 1794; }
+    default-window-height { fixed 1141; }
+    open-floating true
+}
+window-rule {
+    match app-id="^(org\\.kde\\.dolphin)$"
+    default-column-width { fixed 1200; }
+    default-window-height { fixed 720; }
+    open-floating true
+}
+window-rule {
+    match app-id="^(Matplotlib)$"
+    open-floating true
+}
+window-rule {
+    match title="^([Pp]icture[-\\s]?[Ii]n[-\\s]?[Pp]icture)(.*)$"
+    default-column-width { proportion 0.250000; }
+    default-window-height { proportion 0.250000; }
+    open-floating true
+}
+window-rule {
+    match app-id="^(kitty).*"
+    opacity 0.930000
+}
+window-rule {
+    match is-floating=false
+    shadow { off; }
+}
+window-rule {
+    match app-id="^steam_app.*"
+    match app-id="^gamescope$"
+    variable-refresh-rate true
+}
+window-rule {
+    match app-id="^org\\.localsend\\.localsend_app$"
+    default-column-width { fixed 1200; }
+    default-window-height { fixed 800; }
+    open-floating true
+}
+window-rule {
+    match
+    geometry-corner-radius 12.000000 12.000000 12.000000 12.000000
+    clip-to-geometry true
+}
+window-rule {
+    match app-id="^(kitty).*"
+    background-effect {
+        blur true
+        xray true
+    }
+}
+window-rule {
+    match app-id="^(vesktop|discord)$"
+    open-on-workspace "scratch"
+}
+animations { slowdown 1.000000; }

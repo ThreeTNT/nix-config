@@ -5,6 +5,17 @@
       cudaSupport = true;
     };
 
+    services.xserver = {
+      enable = true;
+      videoDrivers = [ "nvidia" ];
+    };
+
+    environment.sessionVariables = {
+      LIBVA_DRIVER_NAME = "nvidia";
+      GBM_BACKEND = "nvidia-drm";
+      __GLX_VENDOR_LIBRARY_NAME = "nvidia";
+    };
+
     hardware = {
       graphics.enable = true;
 
@@ -17,6 +28,7 @@
         powerManagement.finegrained = false;
         # uses open source kernel modules
         open = true;
+        nvidiaSettings = true;
 
         package = config.boot.kernelPackages.nvidiaPackages.beta;
       };

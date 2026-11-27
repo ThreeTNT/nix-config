@@ -1,7 +1,7 @@
 {
   flake.modules.nixos.options = { pkgs, lib, ... }: {
     options.host = {
-      options.host.display = lib.mkOption {
+      display = lib.mkOption {
         type = lib.types.nullOr (
           lib.types.submodule {
             options = {
@@ -42,10 +42,11 @@
     };
   };
 
-  flake.modules.homeManager.options = { lib, ... }: {
+  flake.modules.homeManager.options = { config, lib, ... }: {
     options.my.dots = lib.mkOption {
       type = lib.types.str;
-      description = "Dotfiles path";
+      default = "${config.home.homeDirectory}/nix-config/dots";
+      description = "Absolute path of the checked-out dots/ folder; files are symlinked from here, not copied into the store";
     };
   };
 }

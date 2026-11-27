@@ -1,0 +1,36 @@
+Match host * exec "%d/.ssh/ssh-agent-select"
+  ForwardAgent no
+  IdentityAgent ~/.ssh-agent
+  SendEnv -LANG -LC_CTYPE
+
+Host hfcs
+  AddressFamily inet
+  HostName hfcs.csclub.uwaterloo.ca
+  User z366zhu
+
+Host mac
+  HostName hibiscus
+  User lena
+
+Host minipc-1
+  User lena
+
+Host neotame
+  AddressFamily inet
+  HostName neotame.csclub.uwaterloo.ca
+  User z366zhu
+
+Host pc
+  HostName celosia
+  User lena
+
+Host rpi
+  HostName lenas-rpi
+  User lena
+
+Host uwcs
+  HostName linux.student.cs.uwaterloo.ca
+  User z366zhu
+
+Host vpn-proxy
+  User lena

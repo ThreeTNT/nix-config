@@ -5,6 +5,8 @@
     flake-parts.url = "github:hercules-ci/flake-parts";
     flake-parts.inputs.nixpkgs-lib.follows = "nixpkgs";
 
+    import-tree.url = "github:vic/import-tree";
+
     nix-darwin.url = "github:LnL7/nix-darwin";
     nix-darwin.inputs.nixpkgs.follows = "nixpkgs";
 
@@ -75,10 +77,11 @@
         };
 
       imports = [
-        ./hosts/celosia/flake.nix
-        ./hosts/minipc-1/flake.nix
-        ./hosts/hibiscus/flake.nix
-        ./hosts/vpn-proxy/flake.nix
+        # enables flake.modules.<class>.<name>
+        inputs.flake-parts.flakeModules.modules
+        # every .nix file under modules/ is a flake-parts module;
+        # paths with a component starting with `_` are skipped
+        (inputs.import-tree ./modules)
       ];
     };
 }

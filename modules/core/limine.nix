@@ -1,5 +1,5 @@
 {
-  flake.modules.nixos.limine = { config, ... }: {
+  flake.modules.nixos.limine = { config, lib, ... }: {
     boot.loader = {
       efi = {
         # Important for a reason long since forgotten...
@@ -9,10 +9,12 @@
 
       limine = {
         enable = true;
-        resolution = config.host.monitor-res + "x32";
+        resolution = lib.mkIf (config.host.display != null) (
+          "${toString config.host.display.width}x${toString config.host.display.height}x32"
+        );
         efiSupport = config.host.firmware == "uefi";
         biosSupport = config.host.firmware == "bios";
-        maxGenerations = 8;
+        maxGenerations = lib.mkDefault 8;
       };
       timeout = 30;
     };

@@ -1,9 +1,0 @@
-{
-  home-manager.users.lena = {
-    programs.direnv = {
-      enable = true;
-      silent = false;
-      nix-direnv.enable = true;
-    };
-  };
-}

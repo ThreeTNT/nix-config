@@ -60,7 +60,7 @@
         icon = "curseforge";
         terminal = false;
         categories = [ "Game" ];
-        startupWMClass = "CurseForge";
+        settings.StartupWMClass = "CurseForge";
         mimeType = [
           "x-scheme-handler/curseforge"
           "x-scheme-handler/cfauth"

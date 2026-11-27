@@ -1,10 +1,16 @@
 { inputs, ... }:
 {
   flake.modules.homeManager.dms-niri =
-    { config, pkgs, ... }:
+    {
+      config,
+      lib,
+      pkgs,
+      ...
+    }:
     let
       # At build time it sed-patches one line in the WorkspaceSwitcher QML to filter out any
-      # workspace named "scratch".
+      # workspace named "scratch" (used by nscratch). The sed no-ops if the line changes
+      # upstream - the patch just stops applying instead of breaking the build.
       dmsShellNoScratchWs =
         inputs.dms.packages.${pkgs.stdenv.hostPlatform.system}.dms-shell.overrideAttrs
           (old: {
@@ -15,23 +21,101 @@
             '';
           });
 
+      # The bar background (Qt Quick Shapes / CurveRenderer) does not survive a
+      # "Graphics device lost" event (NVIDIA EGL context loss) - quickshell keeps
+      # running with a fully transparent bar until restarted. Watch the journal and
+      # bounce dms when that happens.
+      # (Observed 2026-10-30 with quickshell 0.2.1 / Qt 6.11.2 / RTX 4090.)
+      dmsBarRecoveryScript = pkgs.writeShellScript "dms-bar-recovery" ''
+        export PATH="${lib.makeBinPath [ pkgs.systemd ]}"
+        journalctl --user -u dms.service --follow --lines=0 --output=cat |
+        while read -r line; do
+          case "$line" in
+            *"Graphics device lost"*)
+              echo "dms-bar-recovery: graphics device lost detected, restarting dms.service"
+              systemctl --user restart dms.service
+              # ignore journal noise from the restart itself
+              sleep 20
+              ;;
+          esac
+        done
+      '';
+
       link = path: config.lib.file.mkOutOfStoreSymlink "${config.my.dots}/${path}";
     in
     {
+      imports = [
+        inputs.dms.homeModules.dank-material-shell
+        # registry of plugin definitions for programs.dank-material-shell.plugins
+        inputs.dms-plugin-registry.nixosModules.default
+      ];
+
       programs.dank-material-shell = {
         enable = true;
         package = dmsShellNoScratchWs;
+        systemd = {
+          enable = true;
+          restartIfChanged = true;
+        };
+
+        enableSystemMonitoring = true; # System monitoring widgets (dgop)
+        enableVPN = true; # VPN management widget
+        enableDynamicTheming = true; # Wallpaper-based theming (matugen)
+        enableAudioWavelength = true; # Audio visualizer (cava)
+        enableCalendarEvents = true; # Calendar integration (khal)
+        enableClipboardPaste = true; # Pasting items from the clipboard (wtype)
+
+        plugins = {
+          dankBatteryAlerts.enable = true;
+          dockerManager.enable = true;
+
+          mediaPlayer = {
+            enable = true;
+            settings = {
+              preferredSource = "spotify";
+            };
+          };
+        };
       };
 
-      xdg.configFile = {
-        "DankMaterialShell/settings.json".source = link "settings.json";
-
-        "niri/dms/binds.kdl".source = link "niri/binds.kdl";
-        "niri/dms/layout.kdl".source = link "niri/layout.kdl";
-        "niri/dms/outputs.kdl".source = link "niri/outputs.kdl";
-        "niri/dms/cursor.kdl".source = link "niri/cursor.kdl";
-        "niri/dms/windowrules.kdl".source = link "niri/windowrules.kdl";
-        "niri/dms/alttab.kdl".source = link "niri/alttab.kdl";
+      systemd.user.services.dms-bar-recovery = {
+        Unit = {
+          Description = "Restart DMS when its graphics context is lost (fixes transparent bar)";
+          After = [ "graphical-session.target" ];
+          PartOf = [ "graphical-session.target" ];
+        };
+        Service = {
+          ExecStart = "${dmsBarRecoveryScript}";
+          Restart = "always";
+          RestartSec = "10s";
+        };
+        Install = {
+          WantedBy = [ "graphical-session.target" ];
+        };
       };
+
+      # DMS owns settings.json and rewrites it from its settings UI; linking it into
+      # dots makes those edits show up as git diffs. (The old activation script that
+      # jq-merged idle/clock keys into it is gone: those values now live in the
+      # tracked file, and its `mv` would have replaced the symlink.)
+      xdg.configFile."DankMaterialShell/settings.json".source = link "DankMaterialShell/settings.json";
     };
+
+  # DMS greeter via greetd, replacing SDDM + autologin.
+  flake.modules.nixos.dms-greeter = { config, ... }: {
+    services.greetd.enable = true;
+
+    services.displayManager.dms-greeter = {
+      enable = true;
+      compositor.name = "niri";
+      # Copy lena's DMS settings/session/colors so the greeter looks like the desktop
+      configHome = "/home/lena";
+    };
+
+    # The greeter is spawned by greetd (a system service), not a login shell,
+    # so it never picks up NixOS's XDG_DATA_DIRS. Without this the greeter
+    # finds no sessions to offer and no system icon themes.
+    systemd.services.greetd.environment.XDG_DATA_DIRS =
+      "${config.services.displayManager.sessionData.desktops}/share:/run/current-system/sw/share";
+  };
 }

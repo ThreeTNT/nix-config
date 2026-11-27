@@ -1,8 +1,6 @@
-{ config, lib, ... }:
-let
-  nix-settings = config.flake.modules.generic.nix-settings;
-in
+{ lib, ... }:
 {
+  # generic: import as config.flake.modules.generic.nix-settings from nixos or darwin hosts
   flake.modules.generic.nix-settings = {
     nixpkgs.config.allowUnfree = lib.mkDefault true;
 
@@ -23,12 +21,5 @@ in
       ];
     };
 
-  };
-
-  flake.modules.nixos = {
-    imports = [ nix-settings ];
-  };
-  flake.modules.darwin = {
-    imports = [ nix-settings ];
   };
 }

@@ -12,6 +12,7 @@
           cairo
         ];
       })
+      pkgs.openal-soft
     ];
   };
 }

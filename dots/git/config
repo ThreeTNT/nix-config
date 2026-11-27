@@ -1,0 +1,48 @@
+[core]
+	pager = "delta"
+
+[delta]
+	navigate = true
+
+[init]
+	defaultBranch = "main"
+
+[interactive]
+	diffFilter = "delta --color-only"
+
+[merge]
+	conflictStyle = "zdiff3"
+
+[pull]
+	rebase = false
+
+[sendemail "estrogenuinely"]
+	from = "Lena <lena@estrogenuinely.ca>"
+	smtpEncryption = "tls"
+	smtpServer = "mail.estrogenuinely.ca"
+	smtpServerPort = 587
+	smtpSslCertPath = "/etc/ssl/certs/ca-certificates.crt"
+	smtpUser = "lena"
+
+[sendemail "gmail"]
+	from = "Lena <lenazhu2007@gmail.com>"
+	smtpEncryption = "ssl"
+	smtpServer = "smtp.gmail.com"
+	smtpServerPort = 465
+	smtpSslCertPath = "/etc/ssl/certs/ca-certificates.crt"
+	smtpUser = "lenazhu2007@gmail.com"
+
+[sendemail "uwaterloo"]
+	from = "Lena <z366zhu@uwaterloo.ca>"
+	smtpEncryption = "tls"
+	smtpServer = "smtp.office365.com"
+	smtpServerPort = 587
+	smtpSslCertPath = "/etc/ssl/certs/ca-certificates.crt"
+	smtpUser = "z366zhu@uwaterloo.ca"
+
+[url "git@github.com:"]
+	insteadOf = "https://github.com/"
+
+[user]
+	email = "lenazhu2007@gmail.com"
+	name = "Lena"
