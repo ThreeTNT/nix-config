@@ -31,6 +31,8 @@ let
         createDirectories = true;
       };
 
+      home.sessionVariables.EDITOR = "hx";
+
       home.stateVersion = "26.11";
     };
   };
