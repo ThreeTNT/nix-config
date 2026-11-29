@@ -56,6 +56,7 @@ in
       steam-modding
       vesktop
       obsidian
+      nextcloud
       vscode
       firefox
       thunderbird
