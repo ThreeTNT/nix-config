@@ -3,6 +3,9 @@
   # generic: import as config.flake.modules.generic.nix-settings from nixos or darwin hosts
   flake.modules.generic.nix-settings = {
     nixpkgs.config.allowUnfree = lib.mkDefault true;
+    # nixpkgs.config only covers the system's own pkgs; ad-hoc `nix-shell -p` / `nix run --impure nixpkgs#…`
+    # evaluate a fresh nixpkgs that only sees this
+    environment.variables.NIXPKGS_ALLOW_UNFREE = "1";
 
     nix.settings = {
       experimental-features = [

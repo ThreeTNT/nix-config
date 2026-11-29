@@ -13,7 +13,7 @@
   # nix-darwin has no programs.nh module: install it directly and let nix.gc clean up
   flake.modules.darwin.nh = { lib, pkgs, ... }: {
     environment.systemPackages = [ pkgs.nh ];
-    environment.variables.NH_FLAKE = lib.mkDefault "/etc/nix-darwin";
+    environment.variables.NH_FLAKE = lib.mkDefault "/Users/lena/nix-config";
 
     nix.gc = {
       automatic = true;

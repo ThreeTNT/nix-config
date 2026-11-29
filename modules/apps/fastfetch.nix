@@ -1,6 +1,6 @@
 {
   flake.modules.homeManager.fastfetch =
-    { pkgs, config, ... }:
+    { pkgs, lib, config, ... }:
     let
       pictures = config.xdg.userDirs.pictures;
       logoDir = "${pictures}/fetch-logos";
@@ -23,14 +23,27 @@
         settings = {
           logo = {
             source = "${logoDir}/default.png";
-            height = 18;
-            preserveAspectRatio = true;
             padding = {
               top = 2;
               left = 2;
               right = 3;
             };
-          };
+          }
+          // (
+            if pkgs.stdenv.hostPlatform.isDarwin then
+              {
+                # fastfetch on macOS is built without ImageMagick, so "auto" can't decode/resize the png.
+                # kitty-direct hands the file to kitty to scale; with only a width (c=) kitty keeps the
+                # aspect ratio, while no size at all means native resolution (huge)
+                type = "kitty-direct";
+                width = 36;
+              }
+            else
+              {
+                height = 18;
+                preserveAspectRatio = true;
+              }
+          );
 
           display = {
             separator = " ➜ ";

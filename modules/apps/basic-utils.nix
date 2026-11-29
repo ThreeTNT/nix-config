@@ -72,7 +72,6 @@ in
       ]
       ++ lib.optionals pkgs.stdenv.hostPlatform.isLinux [
         ddcutil
-        kiro-cli
       ];
   };
 }
