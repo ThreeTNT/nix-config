@@ -3,34 +3,27 @@ Match host * exec "%d/.ssh/ssh-agent-select"
   IdentityAgent ~/.ssh-agent
   SendEnv -LANG -LC_CTYPE
 
+Host uwcs
+  HostName linux.student.cs.uwaterloo.ca
+  User z366zhu
+
 Host hfcs
   AddressFamily inet
   HostName hfcs.csclub.uwaterloo.ca
   User z366zhu
 
-Host mac
-  HostName hibiscus
-  User lena
-
-Host marigold
-  User lena
-
 Host neotame
   AddressFamily inet
   HostName neotame.csclub.uwaterloo.ca
   User z366zhu
+  
+Host mac
+  HostName hibiscus
 
 Host pc
   HostName celosia
-  User lena
 
 Host rpi
-  HostName lenas-rpi
-  User lena
+  HostName octoprint.local
 
-Host uwcs
-  HostName linux.student.cs.uwaterloo.ca
-  User z366zhu
 
-Host vpn-proxy
-  User lena

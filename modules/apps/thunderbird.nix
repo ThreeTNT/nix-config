@@ -4,7 +4,7 @@
     {
       programs.thunderbird = {
         enable = true;
-        package = pkgs.thunderbird-140;
+        package = pkgs.thunderbird-esr;
 
         profiles.default = {
           isDefault = true;

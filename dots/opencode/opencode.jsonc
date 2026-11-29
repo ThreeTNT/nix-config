@@ -1,0 +1,121 @@
+{
+  "$schema": "https://opencode.ai/config.json",
+  "shell": "bash",
+
+  "plugins": [
+    "@mohak34/opencode-notifier@latest"
+  ],
+
+  "providers": {
+    "dad": {
+      "name": "Dad",
+      "package": "aisdk:@ai-sdk/openai-compatible",
+      "settings": { "baseURL": "http://minipc-1.tail8a5bcd.ts.net/v1" },
+      "models": {
+        "glm-5.2-nvfp4": { // the model id is wrong, it is actually running GLM 5.3
+          "name": "GLM 5.3",
+          "capabilities": { "tools": true, "input": ["text"], "output": ["text"] },
+          "limit": { "context": 327680, "output": 32768 },
+          "variants": [
+            { "id": "low",  "settings": { "reasoningEffort": "low",  "textVerbosity": "low" } },
+            { "id": "high", "settings": { "reasoningEffort": "high", "textVerbosity": "low" } },
+            { "id": "max",  "settings": { "reasoningEffort": "max",  "textVerbosity": "low" } }
+          ]
+        }
+      }
+    },
+    "bigmodel": {
+      "name": "Bigmodel",
+      "package": "aisdk:@ai-sdk/openai-compatible",
+      "settings": { "baseURL": "https://open.bigmodel.cn/api/coding/paas/v4" },
+      "models": {
+        "glm-5.3": {
+          "name": "GLM 5.3",
+          "capabilities": { "tools": true, "input": ["text"], "output": ["text"] },
+          "limit": { "context": 1048576, "output": 131072 },
+          "variants": [
+            { "id": "low",  "settings": { "reasoningEffort": "low",  "textVerbosity": "low" } },
+            { "id": "high", "settings": { "reasoningEffort": "high", "textVerbosity": "low" } },
+            { "id": "max",  "settings": { "reasoningEffort": "max",  "textVerbosity": "low" } }
+          ]
+        },
+        "glm-5.4": {
+          "name": "GLM 5.4",
+          "capabilities": {
+            "tools": true,
+            "input": ["text", "image"],
+            "output": ["text"]
+          },
+          "limit": {
+            "context": 1048576,
+            "output": 131072
+          },
+          "variants": [
+            { "id": "low",  "settings": { "reasoningEffort": "low",  "textVerbosity": "low" } },
+            { "id": "high", "settings": { "reasoningEffort": "high", "textVerbosity": "low" } },
+            { "id": "max",  "settings": { "reasoningEffort": "max",  "textVerbosity": "low" } }
+          ]
+        }
+      }
+    },
+    "kiro": {
+      "name": "Kiro Gateway (satsuma)",
+      "env": ["KIRO_GATEWAY_API_KEY"],
+      "package": "@opencode/ai/providers/anthropic-compatible",
+      "settings": { "baseURL": "http://satsuma.local:8123/v1" },
+      "models": {
+        "auto-kiro": {
+          "name": "Kiro Auto",
+          "limit": { "context": 1000000, "output": 131072 }
+        },
+        "claude-sonnet-5.5": {
+          "name": "Claude Sonnet 5.5 (Kiro)",
+          "limit": { "context": 1000000, "output": 131072 }
+        },
+        "claude-opus-5.5": {
+          "name": "Claude Opus 5.5 (Kiro)",
+          "limit": { "context": 1000000, "output": 131072 }
+        },
+        "claude-haiku-5.5": {
+          "name": "Claude Haiku 5.5 (Kiro)",
+          "limit": { "context": 128000, "output": 32000 }
+        }
+      }
+    }
+  },
+
+  "compaction": {
+    "auto": true,
+    "keep": { "tokens": 32768 },
+  },
+
+  "permissions": [
+    { "action": "*", "resource": "*", "effect": "ask" },
+    { "action": "read", "resource": "*", "effect": "allow" },
+    { "action": "read", "resource": "*.env", "effect": "ask" },
+    { "action": "read", "resource": "*.env.*", "effect": "ask" },
+    { "action": "read", "resource": "*.env.example", "effect": "allow" },
+    { "action": "glob", "resource": "*", "effect": "allow" },
+    { "action": "grep", "resource": "*", "effect": "allow" },
+    { "action": "webfetch", "resource": "*", "effect": "allow" },
+    { "action": "websearch", "resource": "*", "effect": "allow" },
+    { "action": "shell", "resource": "git status *", "effect": "allow" }
+  ],
+
+  "agents": {
+    "plan": {
+      "description": "Explores the repository, plans, and questions the user before the build agent proceeds.",
+      "permissions": [
+        { "action": "edit", "resource": "*", "effect": "deny" },
+        { "action": "edit", "resource": "*.md", "effect": "allow" }
+      ]
+    },
+    "build": {
+      "description": "(Sub)agent with full permissions for building applications and implementing the plan.",
+      "mode": "all",
+      "permissions": [
+        { "action": "*", "resource": "*", "effect": "allow" }
+      ]
+    }
+  }
+}

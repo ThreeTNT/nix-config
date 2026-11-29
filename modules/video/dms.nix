@@ -42,6 +42,34 @@
       '';
 
       link = path: config.lib.file.mkOutOfStoreSymlink "${config.my.dots}/${path}";
+
+      # Plugins dms-plugin-registry dropped (Nov 2026), built the way the registry
+      # built them, pinned to the revision it last shipped.
+      pinnedPlugin =
+        {
+          id,
+          version,
+          url,
+          rev,
+          hash,
+          path ? null,
+        }:
+        pkgs.stdenvNoCC.mkDerivation {
+          pname = "dms-plugin-${id}";
+          inherit version;
+          src = pkgs.fetchgit {
+            inherit url rev hash;
+            fetchSubmodules = false;
+          };
+          preferLocalBuild = true;
+          allowSubstitutes = false;
+          dontConfigure = true;
+          dontBuild = true;
+          installPhase = ''
+            mkdir -p $out
+            cp -r ./${if path == null then "./" else path}/* $out
+          '';
+        };
     in
     {
       imports = [
@@ -66,7 +94,17 @@
         enableClipboardPaste = true; # Pasting items from the clipboard (wtype)
 
         plugins = {
-          dankBatteryAlerts.enable = true;
+          dankBatteryAlerts = {
+            enable = true;
+            src = pinnedPlugin {
+              id = "dankBatteryAlerts";
+              version = "1.1.2";
+              url = "https://github.com/AvengeMedia/dms-plugins";
+              rev = "f4583449f12920e0a2f16808b00a860c27f0173d";
+              hash = "sha256-QkQPqP7Wmo5DLRyKNSY5NuOau4LSaSfz3DYdHDLxluA=";
+              path = "DankBatteryAlerts";
+            };
+          };
           dockerManager.enable = true;
 
           mediaPlayer = {

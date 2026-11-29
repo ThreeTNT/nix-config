@@ -1,0 +1,13 @@
+--- a/src/temperatures/temperatures.go	2026-11-28 06:32:04.746086782 -0500
++++ b/src/temperatures/temperatures.go	2026-11-28 06:32:04.759624218 -0500
+@@ -800,8 +800,8 @@
+ 	// Convert output to string and trim spaces
+ 	tempStr := strings.TrimSpace(string(output))
+ 
+-	// Convert temperature to an integer
+-	temp, err := strconv.Atoi(tempStr)
++	// Newer drivers (620+) report fractional degrees, e.g. "52.62"
++	temp, err := strconv.ParseFloat(tempStr, 32)
+ 	if err != nil {
+ 		return 0
+ 	}

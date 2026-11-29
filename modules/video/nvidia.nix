@@ -1,9 +1,16 @@
 {
   flake.modules.nixos.nvidia-gpu = { config, ... }: {
-    nixpkgs.config = {
-      allowUnfree = true;
-      cudaSupport = true;
-    };
+    # No global cudaSupport: it turns every CUDA-capable package (thunderbird ->
+    # onnxruntime -> opencv, ...) into a variant the binary cache doesn't build.
+    # Enable it per devshell/package where CUDA compute is actually needed.
+    nixpkgs.config.allowUnfree = true;
+
+    # btop reads GPU stats through NVML (libnvidia-ml), which it can only find with
+    # the driver runpath its cudaSupport flag adds; that used to come from the global
+    # cudaSupport. Cheap: no CUDA toolkit, just a rebuild of btop.
+    nixpkgs.overlays = [
+      (final: prev: { btop = prev.btop.override { cudaSupport = true; }; })
+    ];
 
     services.xserver = {
       enable = true;
@@ -30,7 +37,9 @@
         open = true;
         nvidiaSettings = true;
 
-        package = config.boot.kernelPackages.nvidiaPackages.beta;
+        # newest of beta/production; "beta" alone can lag behind (595 while production
+        # was 620) and then stops building against new kernels
+        package = config.boot.kernelPackages.nvidiaPackages.latest;
       };
     };
   };

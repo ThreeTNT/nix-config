@@ -39,11 +39,13 @@
 
     dolphin-overlay.url = "github:rumboon/dolphin-overlay";
 
+    # agent skills (pdf, xlsx, claude-api, ...) linked into opencode's skills dir
+    anthropic-skills.url = "github:anthropics/skills";
+    anthropic-skills.flake = false;
+
     spicetify-nix.url = "github:Gerg-L/spicetify-nix";
     spicetify-nix.inputs.nixpkgs.follows = "nixpkgs";
 
-    opencode-nix.url = "github:anomalyco/opencode";
-    opencode-nix.inputs.nixpkgs.follows = "nixpkgs";
   };
 
   outputs =

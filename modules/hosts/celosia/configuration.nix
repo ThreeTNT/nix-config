@@ -24,6 +24,7 @@ in
       steam
       flatpak
       bitwarden
+      openlinkhub
       lena-user
       rui-user
       lena-home
@@ -59,6 +60,8 @@ in
       firefox
       thunderbird
       bitwarden
+      openlinkhub
+      crosshair
       wechat
       opencode
       dolphin
@@ -67,11 +70,20 @@ in
       marktext
     ];
 
+    # crosshair overlay as a user service; only visible while Sober (Roblox) is focused
+    home-manager.users.lena.programs.crosshair = {
+      enable = true;
+      tray.enable = true;
+    };
+
     environment.systemPackages = [
       pkgs.libnotify # starship cmd_duration notifications (notify-send)
     ];
 
-    programs.nix-ld.libraries = [ config.boot.kernelPackages.nvidia_x11 ];
+    boot.kernelPackages = pkgs.linuxPackages_latest;
+
+    # the same driver as hardware.nvidia (the default nvidia_x11 can be a different version)
+    programs.nix-ld.libraries = [ config.hardware.nvidia.package ];
 
     boot.loader.limine = {
       maxGenerations = 10;
