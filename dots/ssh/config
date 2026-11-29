@@ -3,6 +3,11 @@ Match host * exec "%d/.ssh/ssh-agent-select"
   IdentityAgent ~/.ssh-agent
   SendEnv -LANG -LC_CTYPE
 
+Host dads-infra
+  User root
+  HostName 192.168.193.29
+  ProxyJump marigold
+
 Host uwcs
   HostName linux.student.cs.uwaterloo.ca
   User z366zhu
