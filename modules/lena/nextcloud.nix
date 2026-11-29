@@ -1,7 +1,12 @@
 {
   # mounts nextcloud.estrogenuinely.ca at ~/Nextcloud over WebDAV (rclone), on login
   flake.modules.homeManager.nextcloud =
-    { config, ... }:
+    {
+      config,
+      lib,
+      pkgs,
+      ...
+    }:
     {
       sops.secrets = {
         nextcloud-mount-username.sopsFile = ./secrets/general.yaml;
@@ -22,7 +27,7 @@
           secrets = {
             url = config.sops.templates.nextcloud-url.path;
             user = config.sops.secrets.nextcloud-mount-username.path;
-            pass = config.sops.secrets.nextcloud-mount-password.path;
+            # pass is set below instead
           };
           mounts."/" = {
             enable = true;
@@ -31,5 +36,17 @@
           };
         };
       };
+
+      # rclone wants `pass` obscured, and `config update` only obscures values that
+      # don't already look obscured. The app password happens to look obscured, so it
+      # got stored raw and decoded into garbage (401). Force obscuring here instead.
+      systemd.user.services.rclone-config.Service.ExecStartPost =
+        let
+          rclone = lib.getExe config.programs.rclone.package;
+          passFile = config.sops.secrets.nextcloud-mount-password.path;
+        in
+        "${pkgs.writeShellScript "rclone-nextcloud-pass" ''
+          ${rclone} config update nextcloud pass="$(cat ${passFile})" --obscure --non-interactive >/dev/null
+        ''}";
     };
 }
