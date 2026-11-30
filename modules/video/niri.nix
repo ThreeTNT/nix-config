@@ -25,6 +25,10 @@
     # secret service for the session (was enabled by niri-flake's home-manager module)
     services.gnome-keyring.enable = true;
 
+    # a user service tied to graphical-session.target rather than spawn-at-startup:
+    # the tray isn't a Wayland client, so it outlived niri and doubled up on re-login
+    services.tailscale-systray.enable = true;
+
     home.packages = [
       pkgs.xwayland-satellite
       (pkgs.callPackage ../../packages/nscratch.nix { }) # scratchpad binds in config.kdl

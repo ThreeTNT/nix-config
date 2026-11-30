@@ -106,7 +106,6 @@ binds {
     XF86AudioRaiseVolume allow-when-locked=true { spawn "wpctl" "set-volume" "@DEFAULT_AUDIO_SINK@" "2%+"; }
 }
 workspace "scratch"
-spawn-at-startup "tailscale" "systray"
 spawn-at-startup "sh" "-c" "sleep 3 && bitwarden"
 spawn-at-startup "sh" "-c" "sleep 3 && thunderbird"
 spawn-at-startup "sh" "-c" "sleep 3 && spotify"
