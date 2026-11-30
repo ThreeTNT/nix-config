@@ -58,13 +58,19 @@ can't dedupe them: each is imported by exactly one of our modules.
 | --- | --- | --- |
 | `celosia` | desktop: niri + DMS, RTX 4090, Sunshine | `nixosConfigurations.celosia` |
 | `marigold` | home server: zerotier, port-80 forward | `nixosConfigurations.marigold` |
-| `vpn-proxy` | Proxmox VM: PIA WireGuard tunnel + proxy forwarder | `nixosConfigurations.vpn-proxy` |
+| `offsite-poller-<n>` | generic headless boxes (lena + agent), one per `_machines/<n>/` | `nixosConfigurations.offsite-poller-<n>` |
 | `hibiscus` | MacBook | `darwinConfigurations.hibiscus` |
 
 Each `modules/hosts/<name>/` has a `flake.nix` (the `nixosSystem`/`darwinSystem` call), a
 `configuration.nix` (the host module: which features to import, plus host-only settings) and
 any number of other files that add to the same `flake.modules.nixos.<name>` module
-(`network.nix`, `pia.nix`, ...). Secrets live in `secrets/` next to them.
+(`network.nix`, ...). Secrets live in `secrets/` next to them.
+
+`offsite-poller` is the exception: it's one generic role (`configuration.nix`) stamped out
+once per directory in `_machines/`. Adding a poller means adding `_machines/<n>/` with its
+`hardware-configuration.nix` and a `default.nix` (bootloader, `stateVersion`, and any extra
+features for just that machine via the `nixos` arg); `flake.nix` picks it up as
+`offsite-poller-<n>` with that hostname.
 
 ```sh
 nh os switch .               # or: sudo nixos-rebuild switch --flake .#<host>
@@ -72,7 +78,7 @@ darwin-rebuild switch --flake .#hibiscus
 ```
 
 The repo is expected at `~/nix-config` on every machine (`/etc/nixos` links to it): `dots/`
-and vpn-proxy's PIA scripts reference it there.
+references it there.
 
 ## Users
 
@@ -82,7 +88,7 @@ and vpn-proxy's PIA scripts reference it there.
   password for lena defines the sops secret `lena-passwd` (`neededForUsers = true`).
 - **rui**: `nixos.rui-user`, a key-only wheel account with fish, bash and git.
 - **agent**: `nixos.agent-user`, the automation/ops account (bash, wheel, networking and
-  scripting tools) on marigold and vpn-proxy.
+  scripting tools) on marigold and the offsite-pollers.
 
 ## dots/
 

@@ -1,5 +1,5 @@
-# The agent user: the automation/ops account (bash, not fish). On vpn-proxy it runs
-# the PIA bring-up, the forwarder, and the live-trading client later.
+# The agent user: the automation/ops account (bash, not fish), on marigold and the
+# offsite-pollers.
 {
   flake.modules.nixos.agent-user =
     { pkgs, ... }:
@@ -8,6 +8,8 @@
         isNormalUser = true;
         extraGroups = [ "wheel" ];
         shell = pkgs.bash;
+        # user services keep running without a login session (loginctl enable-linger)
+        linger = true;
         openssh.authorizedKeys.keys = [
           "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAICw7CHZkiNoG7StuF3NBnCHRWvsujJdX4ZTDIhz6YonH" # Me (dev box)
         ];
@@ -19,11 +21,11 @@
           jq
           unzip
           htop
-          # networking / VPN tooling (PIA step: wireguard + port-forward scripts)
+          # networking tooling
           wireguard-tools
           dnsutils # dig
           inetutils # traceroute, etc.
-          openssl # PIA port-forward signature ops
+          openssl
           # scripting
           python3
         ];
