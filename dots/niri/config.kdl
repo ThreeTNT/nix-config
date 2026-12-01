@@ -23,11 +23,11 @@ input {
         accel-profile "flat"
     }
 }
-output "Acer Technologies XV270U X1 P501000003LBJ" {
+output "Microstep MPG272UX OLED 0x01010101" {
     background-color "#1D1011"
-    scale 1.000000
+    scale 1.5
     transform "normal"
-    mode "2560x1440@200.002000"
+    mode "3840x2160@240.000"
 }
 screenshot-path "~/Pictures/%Y-%m-%d %H-%M-%S.png"
 prefer-no-csd
