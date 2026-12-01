@@ -58,3 +58,5 @@ flake-regressions
 
 # direnv
 .direnv/
+# Claude Code worktrees and local state
+.claude/
