@@ -148,6 +148,16 @@
         ip route replace unreachable default metric 4096 table ${table}
       '';
 
+      # ExecCondition of pia-tunnel: exit 1 (skip the start) while the credentials are still placeholders.
+      piaHasCreds = pkgs.writeShellScript "pia-has-creds" ''
+        set -eu
+        eval "$(${piaReadCreds}/bin/pia-read-creds)"
+        if [[ "$username" == CHANGEME* ]]; then
+          echo "pia: credentials are still placeholders: run pia-secrets-edit on marigold" >&2
+          exit 1
+        fi
+      '';
+
       # Runs as root in ExecStartPre of pia-tunnel: auth, then serverlist, then addKey, then /etc/wireguard/pia.conf
       # plus the SNAT ruleset. Ephemeral keys and a fresh token every time (PIA tokens live 24h; none is cached).
       piaGenerateConf = pkgs.writeShellScriptBin "pia-generate-conf" ''
@@ -157,7 +167,7 @@
             eval "$(${piaReadCreds}/bin/pia-read-creds)"
             if [[ "$username" == CHANGEME* ]]; then
               echo "pia: credentials are still placeholders: run pia-secrets-edit on marigold" >&2
-              exit 75 # temp-fail: systemd retries at RestartSec, no tight loop
+              exit 1 # normally unreachable: ExecCondition (piaHasCreds) skips the start first
             fi
 
             # leftovers from an unclean stop (crash, kill -9): wg-quick up refuses an existing interface
@@ -399,13 +409,14 @@
         serviceConfig = {
           Type = "oneshot";
           RemainAfterExit = true;
+          # placeholder credentials: the start is skipped (not failed), so there's no restart loop.
+          # pia-secrets-edit starts it once real credentials are in.
+          ExecCondition = "+${piaHasCreds}";
           ExecStartPre = "+${piaGenerateConf}/bin/pia-generate-conf";
           ExecStart = "${pkgs.wireguard-tools}/bin/wg-quick up /etc/wireguard/pia.conf";
           ExecStop = "${pkgs.wireguard-tools}/bin/wg-quick down /etc/wireguard/pia.conf";
           Restart = "on-failure";
           RestartSec = 120;
-          # 75 = placeholder credentials: don't retry every 2 min, pia-secrets-edit starts it
-          RestartPreventExitStatus = 75;
         };
       };
 
