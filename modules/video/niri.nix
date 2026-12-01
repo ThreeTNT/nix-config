@@ -22,8 +22,10 @@
   };
 
   flake.modules.homeManager.niri = { config, pkgs, ... }: {
-    # secret service for the session (was enabled by niri-flake's home-manager module)
-    services.gnome-keyring.enable = true;
+    # No home-manager gnome-keyring service: NixOS's programs.niri already enables
+    # services.gnome.gnome-keyring, whose PAM hook (pulled into greetd via `login`)
+    # starts the daemon at login and unlocks the `login` keyring with the password.
+    # A second daemon from home-manager just lost the D-Bus name race.
 
     # a user service tied to graphical-session.target rather than spawn-at-startup:
     # the tray isn't a Wayland client, so it outlived niri and doubled up on re-login
