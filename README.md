@@ -57,7 +57,7 @@ can't dedupe them: each is imported by exactly one of our modules.
 | host | what | system |
 | --- | --- | --- |
 | `celosia` | desktop: niri + DMS, RTX 4090, Sunshine | `nixosConfigurations.celosia` |
-| `marigold` | home server: zerotier, port-80 forward | `nixosConfigurations.marigold` |
+| `marigold` | home server: zerotier, port-80 forward, PIA tunnel for the egress exit only (`pia.nix`) | `nixosConfigurations.marigold` |
 | `offsite-poller-<n>` | generic headless boxes (lena + agent), one per `_machines/<n>/` | `nixosConfigurations.offsite-poller-<n>` |
 | `hibiscus` | MacBook | `darwinConfigurations.hibiscus` |
 
