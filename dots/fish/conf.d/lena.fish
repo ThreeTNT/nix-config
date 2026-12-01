@@ -10,4 +10,6 @@ set -e api_key_file
 status is-interactive; and begin
     set -g fish_greeting ""
     command -v ff >/dev/null 2>&1 && ff
+
+    alias claude "nix run github:NixOS/nixpkgs/nixos-unstable#claude-code --impure --"
 end
