@@ -23,6 +23,7 @@ let
         ssh
         direnv
         helix
+        tmux
         btop
         fastfetch
       ];

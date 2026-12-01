@@ -67,7 +67,6 @@ in
       [
         bash
         libheif
-        tmux
         delta
       ]
       ++ lib.optionals pkgs.stdenv.hostPlatform.isLinux [
