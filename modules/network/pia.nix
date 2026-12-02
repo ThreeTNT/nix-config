@@ -1,8 +1,12 @@
-# marigold: a PIA WireGuard tunnel for exactly ONE process, the egress exit proxy (egressd.exit, weather repo).
-# Adapted from the vpn-proxy module (deleted in ecdf5ed, "offsite pollers").
+# PIA WireGuard tunnel. Used on marigold and every offsite-poller-<n>. Adapted from the vpn-proxy module (deleted in
+# ecdf5ed). Two modes (host.pia.background):
 #
-# marigold also runs the trader, bookd, the pollers and egressd, and none of them may ever leave through PIA. The
-# design rules:
+#   background = true  (proxy mode; marigold and the pollers): only sockets bound to sourceAddress use PIA, i.e. the
+#                      egress exit proxy (egressd.exit, weather repo). The hosts run other things (on marigold: the
+#                      trader, bookd, the pollers and egressd), and none of them may ever leave through PIA.
+#   background = false (full tunnel): PIA is the host's default route. See "Full-tunnel mode" below.
+#
+# The design rules (for background = true; full-tunnel mode relaxes rules 1 and 2 only):
 #
 #   1. PIA never becomes the default route. wg-quick runs with `Table = off`; the tunnel's default route lives only in
 #      table 51820, and only ONE policy rule leads there: `from <sourceAddress> lookup 51820` (pref 100). A
@@ -23,36 +27,62 @@
 # a fixed IP literal. So the interface carries a fixed private address (sourceAddress), and packets leaving pia are
 # SNATed to whatever peer_ip the current key got (nft table `ip pia_snat`).
 #
-# Ops:
-#   credentials : pia-secrets-edit                (on marigold; restarts the tunnel)
+# Full-tunnel mode (background = false), on top of the above, while the tunnel is up (wg-quick's own pattern, with
+# fixed prefs): `lookup main suppress_prefixlength 0` (pref 98) keeps LAN and other connected routes, then
+# `not fwmark 51820 lookup 51820` (pref 99) sends everything else into the tunnel; the WireGuard socket carries fwmark
+# 51820, so the endpoint traffic stays on the main table. Connections that came IN on another interface (port
+# forwards, LAN) get ct mark 51820, and their replies the same fwmark, so they leave the way they came in. Tailscale
+# marks its own traffic and has rules before ours, so it's unaffected. When the tunnel is down the two rules are
+# gone and traffic falls back to the home route (no kill-switch); pia-watchdog brings it back.
+#
+# Credentials: one PIA account for every host, in modules/network/secrets/pia.yaml, encrypted to each PIA host's ssh
+# host key (that directory's .sops.yaml). A new offsite-poller needs its key added there plus `sops updatekeys`.
+#
+# Ops (on the host itself):
+#   credentials : pia-secrets-edit                (restarts the tunnel; commit + push, then pull on the other hosts)
 #   health      : systemctl status pia-tunnel; sudo wg show pia
 #                 journalctl -u pia-tunnel -u pia-watchdog -u pia-rekey
-#   check exit  : curl --interface 172.31.255.1 https://ifconfig.me   (PIA's IP; without --interface: the home IP)
+#   check exit  : curl --interface 172.31.255.1 https://ifconfig.me   (PIA's IP; without --interface: the home IP,
+#                                                                      or PIA's too with background = false)
 #   regions     : sudo pia-probe ca-toronto us-east ...                (throwaway tunnels, the live one is untouched)
 {
-  flake.modules.nixos.marigold =
+  flake.modules.nixos.pia =
     {
+      config,
       pkgs,
       lib,
       ...
     }:
 
     let
-      # Preference order: the closest first, the rest as fallbacks when one is offline or refuses the key.
-      # Measured from marigold 2026-12-01 (ping to each region's WireGuard server): CA Toronto 5.5 ms,
-      # CA Ontario 7 ms, CA Montreal 25 ms (Mexico, the old vpn-proxy pick, 65 ms).
-      regions = [
-        "ca-toronto"
-        "ca-ontario"
-        "ca-montreal"
-      ];
-      # The fixed address the exit proxy binds (EXIT_SOURCE_ADDRESS). It's outside 10/8 (PIA's peer and DNS
-      # addresses, and the home LAN), 100.64/10 (tailscale) and 192.168.193/24 (zerotier). It never leaves the box:
-      # it's SNATed to peer_ip on the way out.
-      sourceAddress = "172.31.255.1";
+      cfg = config.host.pia;
+      inherit (cfg) sourceAddress secretsFile background;
+      regions = cfg.region;
+      hostName = config.networking.hostName;
       table = "51820";
       rulePref = "100";
-      secretsFile = "/home/lena/nix-config/modules/hosts/marigold/secrets/pia.yaml";
+      # full-tunnel mode only (see the header): keep connected routes, then everything unmarked into table 51820
+      fullMainPref = "98";
+      fullTunnelPref = "99";
+
+      # full-tunnel mode only: connections that came in on another interface reply the way they came in
+      fullTunnelNft = lib.optionalString (!background) ''
+        chain inbound {
+          type filter hook prerouting priority mangle; policy accept;
+          iifname != "pia" ct state new ct mark set ${table}
+          iifname != "pia" ct mark ${table} meta mark set ${table}
+        }
+        chain replies {
+          type route hook output priority mangle; policy accept;
+          ct mark ${table} meta mark set ${table}
+        }
+      '';
+      fullTunnelUp =
+        lib.optionalString (!background)
+          "; ${ip} rule add pref ${fullMainPref} lookup main suppress_prefixlength 0; ${ip} rule add pref ${fullTunnelPref} not fwmark ${table} lookup ${table}";
+      fullTunnelDown =
+        lib.optionalString (!background)
+          "; ${ip} rule del pref ${fullMainPref} 2>/dev/null; ${ip} rule del pref ${fullTunnelPref} 2>/dev/null; true";
 
       ip = "${pkgs.iproute2}/bin/ip";
       nft = "${pkgs.nftables}/bin/nft";
@@ -160,7 +190,7 @@
         set -eu
         eval "$(${piaReadCreds}/bin/pia-read-creds)"
         if [[ "$username" == CHANGEME* ]]; then
-          echo "pia: credentials are still placeholders: run pia-secrets-edit on marigold" >&2
+          echo "pia: credentials are still placeholders: run pia-secrets-edit on ${hostName}" >&2
           exit 1
         fi
       '';
@@ -173,12 +203,15 @@
 
             eval "$(${piaReadCreds}/bin/pia-read-creds)"
             if [[ "$username" == CHANGEME* ]]; then
-              echo "pia: credentials are still placeholders: run pia-secrets-edit on marigold" >&2
+              echo "pia: credentials are still placeholders: run pia-secrets-edit on ${hostName}" >&2
               exit 1 # normally unreachable: ExecCondition (piaHasCreds) skips the start first
             fi
 
-            # leftovers from an unclean stop (crash, kill -9): wg-quick up refuses an existing interface
+            # leftovers from an unclean stop (crash, kill -9): wg-quick up refuses an existing interface, and stale
+            # full-tunnel rules would send the API calls below into a dead tunnel
             ip link del pia 2>/dev/null || true
+            while ip rule del pref ${fullMainPref} 2>/dev/null; do :; done
+            while ip rule del pref ${fullTunnelPref} 2>/dev/null; do :; done
 
             token=$(curl -fsS --max-time 25 --location --request POST \
               https://www.privateinternetaccess.com/api/client/v2/token \
@@ -231,10 +264,10 @@
             type nat hook postrouting priority srcnat; policy accept;
             oifname "pia" snat to $peer_ip
           }
-        }
+        ${fullTunnelNft}}
         EOF
 
-            # No DNS line (rule 3). Table = off (rule 1): the only route into the tunnel is table ${table}.
+            # No DNS line (rule 3). Table = off (rule 1): the only routes into the tunnel are table ${table}'s rules.
             cat > /etc/wireguard/pia.conf <<EOF
         # generated by pia-generate-conf ($region, $wg_cn, peer $peer_ip) at $(date -Is)
         [Interface]
@@ -242,8 +275,9 @@
         PrivateKey = $priv
         MTU = 1380
         Table = off
-        PostUp = ${nft} -f /etc/wireguard/pia-snat.nft; ${ip} route replace default dev pia table ${table}
-        PostDown = ${nft} delete table ip pia_snat 2>/dev/null || true
+        FwMark = ${table}
+        PostUp = ${nft} -f /etc/wireguard/pia-snat.nft; ${ip} route replace default dev pia table ${table}${fullTunnelUp}
+        PostDown = ${nft} delete table ip pia_snat 2>/dev/null || true${fullTunnelDown}
 
         [Peer]
         PublicKey = $server_key
@@ -277,9 +311,10 @@
         fi
       '';
 
-      # Region prober: for each region, it brings up a THROWAWAY tunnel (iface piaprobe, table 51821, rule pref 110,
+      # Region prober: for each region, it brings up a THROWAWAY tunnel (iface piaprobe, table 51821, rule pref 90,
       # bound to its own peer_ip), measures exit IP, country and RTT with curl --interface, then tears it all down. The
-      # live tunnel isn't touched.
+      # live tunnel isn't touched. Pref 90 is ahead of the full-tunnel rules, and the probe's WireGuard socket carries
+      # fwmark 51820, so in full-tunnel mode it doesn't nest inside pia.
       piaProbe = pkgs.writeShellScriptBin "pia-probe" ''
             export PATH="${binPath}:$PATH"
             set -u
@@ -330,8 +365,9 @@
         PrivateKey = $priv
         MTU = 1380
         Table = off
-        PostUp = ip rule del pref 110 2>/dev/null || true; ip rule add pref 110 from $peer_ip table 51821; ip route replace default dev piaprobe table 51821
-        PostDown = ip rule del pref 110 2>/dev/null || true; ip route flush table 51821
+        FwMark = 51820
+        PostUp = ip rule del pref 90 2>/dev/null || true; ip rule add pref 90 from $peer_ip table 51821; ip route replace default dev piaprobe table 51821
+        PostDown = ip rule del pref 90 2>/dev/null || true; ip route flush table 51821
 
         [Peer]
         PublicKey = $server_key
@@ -354,7 +390,7 @@
             done
       '';
 
-      # Edit the PIA credentials ON marigold: it converts the host ssh key to its age identity, runs $EDITOR on the
+      # Edit the PIA credentials ON this host: it converts the host ssh key to its age identity, runs $EDITOR on the
       # encrypted file, then restarts the tunnel.
       piaSecretsEdit = pkgs.writeShellScriptBin "pia-secrets-edit" ''
         set -euo pipefail
@@ -383,91 +419,139 @@
       '';
     in
     {
-      environment.systemPackages = [
-        pkgs.wireguard-tools
-        piaProbe
-        piaSecretsEdit
-      ];
+      options.host.pia = {
+        background = lib.mkOption {
+          type = lib.types.bool;
+          default = true;
+          description = ''
+            Proxy mode: only sockets bound to sourceAddress (the egress exit proxy) go through PIA, and nothing
+            else on the host is routed through it. false makes PIA the host's default route (full tunnel).
+          '';
+        };
 
-      # the tunnels are wg-quick's, not NetworkManager's
-      networking.networkmanager.unmanaged = [
-        "interface-name:pia"
-        "interface-name:piaprobe"
-      ];
+        region = lib.mkOption {
+          type = with lib.types; coercedTo str lib.singleton (nonEmptyListOf str);
+          example = [
+            "ca-montreal"
+            "ca-toronto"
+          ];
+          description = ''
+            PIA region (server-list id or name, e.g. "ca-toronto"), or a list in preference order: the closest
+            first, the rest as fallbacks when one is offline or refuses the key. `sudo pia-probe <region>...`
+            measures candidates.
+          '';
+        };
 
-      systemd.tmpfiles.rules = [
-        "d /etc/wireguard 0700 root root -"
-      ];
+        sourceAddress = lib.mkOption {
+          type = lib.types.str;
+          default = "172.31.255.1";
+          description = ''
+            The fixed address the exit proxy binds (EXIT_SOURCE_ADDRESS); with background = true, only sockets
+            bound to it use the tunnel.
+            It's outside 10/8 (PIA's peer and DNS addresses, and the home LAN), 100.64/10 (tailscale) and
+            192.168.193/24 (zerotier). It never leaves the box: it's SNATed to peer_ip on the way out.
+          '';
+        };
 
-      # The rule and the unreachable fallback, independent of the tunnel's lifecycle (see piaPolicy).
-      systemd.services.pia-policy = {
-        description = "PIA policy routing: ${sourceAddress} -> table ${table} (unreachable while the tunnel is down)";
-        wantedBy = [ "multi-user.target" ];
-        before = [ "pia-tunnel.service" ];
-        after = [ "network-pre.target" ];
-        serviceConfig = {
-          Type = "oneshot";
-          RemainAfterExit = true;
-          ExecStart = piaPolicy;
+        secretsFile = lib.mkOption {
+          type = lib.types.str;
+          default = "/home/lena/nix-config/modules/network/secrets/pia.yaml";
+          description = ''
+            The sops file with pia.username / pia.password, as a path in the live checkout (not the store), so
+            an edit takes effect on the next connect without a rebuild.
+          '';
         };
       };
 
-      systemd.services.pia-tunnel = {
-        description = "PIA WireGuard tunnel (${lib.head regions} first), for sockets bound to ${sourceAddress} only";
-        documentation = [ "https://github.com/pia-foss/manual-connections" ];
-        after = [
-          "network-online.target"
-          "pia-policy.service"
+      config = {
+        environment.systemPackages = [
+          pkgs.wireguard-tools
+          piaProbe
+          piaSecretsEdit
         ];
-        wants = [ "network-online.target" ];
-        requires = [ "pia-policy.service" ];
-        wantedBy = [ "multi-user.target" ];
-        serviceConfig = {
-          Type = "oneshot";
-          RemainAfterExit = true;
-          # placeholder credentials: the start is skipped (not failed), so there's no restart loop.
-          # pia-secrets-edit starts it once real credentials are in.
-          ExecCondition = "+${piaHasCreds}";
-          ExecStartPre = "+${piaGenerateConf}/bin/pia-generate-conf";
-          ExecStart = "${pkgs.wireguard-tools}/bin/wg-quick up /etc/wireguard/pia.conf";
-          ExecStop = "${pkgs.wireguard-tools}/bin/wg-quick down /etc/wireguard/pia.conf";
-          Restart = "on-failure";
-          RestartSec = 120;
-        };
-      };
 
-      systemd.services.pia-watchdog = {
-        description = "PIA watchdog (tunnel up, handshake fresh)";
-        serviceConfig = {
-          Type = "oneshot";
-          ExecStart = "${piaWatchdog}/bin/pia-watchdog";
-        };
-      };
-      systemd.timers.pia-watchdog = {
-        description = "Run the PIA watchdog every 2 minutes";
-        wantedBy = [ "timers.target" ];
-        timerConfig = {
-          OnBootSec = "4min";
-          OnUnitActiveSec = "2min";
-          AccuracySec = "30s";
-        };
-      };
+        # the tunnels are wg-quick's, not NetworkManager's
+        networking.networkmanager.unmanaged = [
+          "interface-name:pia"
+          "interface-name:piaprobe"
+        ];
 
-      # Proactive renewal: a fresh token and key once a day, at a quiet hour, instead of waiting for PIA to expire
-      # the key mid-day (the watchdog would catch that too, but only after a few minutes of dead tunnel).
-      systemd.services.pia-rekey = {
-        description = "PIA daily key renewal (reconnect with a fresh token and key)";
-        serviceConfig = {
-          Type = "oneshot";
-          ExecStart = "${pkgs.systemd}/bin/systemctl try-restart pia-tunnel.service";
+        systemd.tmpfiles.rules = [
+          "d /etc/wireguard 0700 root root -"
+        ];
+
+        # The rule and the unreachable fallback, independent of the tunnel's lifecycle (see piaPolicy).
+        systemd.services.pia-policy = {
+          description = "PIA policy routing: ${sourceAddress} -> table ${table} (unreachable while the tunnel is down)";
+          wantedBy = [ "multi-user.target" ];
+          before = [ "pia-tunnel.service" ];
+          after = [ "network-pre.target" ];
+          serviceConfig = {
+            Type = "oneshot";
+            RemainAfterExit = true;
+            ExecStart = piaPolicy;
+          };
         };
-      };
-      systemd.timers.pia-rekey = {
-        description = "Renew the PIA WireGuard key daily";
-        wantedBy = [ "timers.target" ];
-        timerConfig = {
-          OnCalendar = "*-*-* 04:30:00";
-          RandomizedDelaySec = "10min";
+
+        systemd.services.pia-tunnel = {
+          description =
+            "PIA WireGuard tunnel (${lib.head regions} first), "
+            + (if background then "for sockets bound to ${sourceAddress} only" else "as the default route");
+          documentation = [ "https://github.com/pia-foss/manual-connections" ];
+          after = [
+            "network-online.target"
+            "pia-policy.service"
+          ];
+          wants = [ "network-online.target" ];
+          requires = [ "pia-policy.service" ];
+          wantedBy = [ "multi-user.target" ];
+          serviceConfig = {
+            Type = "oneshot";
+            RemainAfterExit = true;
+            # placeholder credentials: the start is skipped (not failed), so there's no restart loop.
+            # pia-secrets-edit starts it once real credentials are in.
+            ExecCondition = "+${piaHasCreds}";
+            ExecStartPre = "+${piaGenerateConf}/bin/pia-generate-conf";
+            ExecStart = "${pkgs.wireguard-tools}/bin/wg-quick up /etc/wireguard/pia.conf";
+            ExecStop = "${pkgs.wireguard-tools}/bin/wg-quick down /etc/wireguard/pia.conf";
+            Restart = "on-failure";
+            RestartSec = 120;
+          };
+        };
+
+        systemd.services.pia-watchdog = {
+          description = "PIA watchdog (tunnel up, handshake fresh)";
+          serviceConfig = {
+            Type = "oneshot";
+            ExecStart = "${piaWatchdog}/bin/pia-watchdog";
+          };
+        };
+        systemd.timers.pia-watchdog = {
+          description = "Run the PIA watchdog every 2 minutes";
+          wantedBy = [ "timers.target" ];
+          timerConfig = {
+            OnBootSec = "4min";
+            OnUnitActiveSec = "2min";
+            AccuracySec = "30s";
+          };
+        };
+
+        # Proactive renewal: a fresh token and key once a day, at a quiet hour, instead of waiting for PIA to expire
+        # the key mid-day (the watchdog would catch that too, but only after a few minutes of dead tunnel).
+        systemd.services.pia-rekey = {
+          description = "PIA daily key renewal (reconnect with a fresh token and key)";
+          serviceConfig = {
+            Type = "oneshot";
+            ExecStart = "${pkgs.systemd}/bin/systemctl try-restart pia-tunnel.service";
+          };
+        };
+        systemd.timers.pia-rekey = {
+          description = "Renew the PIA WireGuard key daily";
+          wantedBy = [ "timers.target" ];
+          timerConfig = {
+            OnCalendar = "*-*-* 04:30:00";
+            RandomizedDelaySec = "10min";
+          };
         };
       };
     };

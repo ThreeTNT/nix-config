@@ -19,7 +19,19 @@ in
       agent-user
       lena-home
       lena-rbw
+      pia # PIA tunnel for the egress exit proxy only
     ]);
+
+    # Measured from marigold 2026-12-01 (ping to each region's WireGuard server): CA Toronto 5.5 ms,
+    # CA Ontario 7 ms, CA Montreal 25 ms (Mexico, the old vpn-proxy pick, 65 ms).
+    host.pia = {
+      background = true; # the egress exit proxy only; the trader, bookd and the pollers stay on the home IP
+      region = [
+        "ca-toronto"
+        "ca-ontario"
+        "ca-montreal"
+      ];
+    };
 
     users.users.lena.extraGroups = [
       "dialout"

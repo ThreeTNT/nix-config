@@ -57,8 +57,8 @@ can't dedupe them: each is imported by exactly one of our modules.
 | host | what | system |
 | --- | --- | --- |
 | `celosia` | desktop: niri + DMS, RTX 4090, Sunshine | `nixosConfigurations.celosia` |
-| `marigold` | home server: zerotier, port-80 forward, PIA tunnel for the egress exit only (`pia.nix`) | `nixosConfigurations.marigold` |
-| `offsite-poller-<n>` | generic headless boxes (lena + agent), one per `_machines/<n>/` | `nixosConfigurations.offsite-poller-<n>` |
+| `marigold` | home server: zerotier, port-80 forward, PIA tunnel for the egress exit only | `nixosConfigurations.marigold` |
+| `offsite-poller-<n>` | generic headless boxes (lena + agent, PIA tunnel for the egress exit only), one per `_machines/<n>/` | `nixosConfigurations.offsite-poller-<n>` |
 | `hibiscus` | MacBook | `darwinConfigurations.hibiscus` |
 
 Each `modules/hosts/<name>/` has a `flake.nix` (the `nixosSystem`/`darwinSystem` call), a
@@ -105,7 +105,9 @@ directory's contents there.
 
 [sops-nix](https://github.com/Mic92/sops-nix). Host secrets (`modules/hosts/*/secrets/`) are
 encrypted to that host's ssh host key; lena's user secrets (`modules/lena/secrets/`) to
-`/var/lib/lena_id_ed25519`. Each directory has its own `.sops.yaml`. `nix develop` gives a
+`/var/lib/lena_id_ed25519`. The PIA account (`modules/network/secrets/pia.yaml`, used by
+`nixos.pia`) is shared, encrypted to every host that imports it; edit it on one of them with
+`pia-secrets-edit`. Each directory has its own `.sops.yaml`. `nix develop` gives a
 shell with `sops` and `SOPS_AGE_KEY_CMD` set up.
 
 ## Adding things
