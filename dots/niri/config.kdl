@@ -23,11 +23,12 @@ input {
         accel-profile "flat"
     }
 }
-output "Microstep MPG272UX OLED 0x01010101" {
+output "Micro-Star Int'l Co., Ltd. MAG 341CQ X28 0x01010101" {
     background-color "#1D1011"
-    scale 1.5
+    scale 1
     transform "normal"
-    mode "3840x2160@240.000"
+    mode "3440x1440@164.992"
+    // variable-refresh-rate
 }
 screenshot-path "~/Pictures/%Y-%m-%d %H-%M-%S.png"
 prefer-no-csd
@@ -216,3 +217,4 @@ window-rule {
     open-on-workspace "scratch"
 }
 animations { slowdown 1.000000; }
+
