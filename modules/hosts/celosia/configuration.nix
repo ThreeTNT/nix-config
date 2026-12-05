@@ -29,6 +29,7 @@ in
       rui-user
       lena-home
       lena-rbw
+      pia # PIA tunnels for egress exit proxies only
     ]);
 
     users.users.lena.extraGroups = [
@@ -102,6 +103,25 @@ in
         refresh = 240;
       };
       gpu = "nvidia";
+
+      # Three PIA exits, proxy mode (background, the default): only sockets bound to 172.31.255.<n> leave through PIA;
+      # everything else on the desktop stays on the home IP. One region per tunnel, no fallbacks, none shared with
+      # another PIA host ("Regions in use" in modules/network/pia.nix). Pings from here, 2026-12-05: Brooklyn 29-30 ms,
+      # New York 29 ms, Massachusetts (Boston) 31 ms; the closer regions are taken or are virtual locations.
+      pia.tunnels = {
+        pia1 = {
+          region = "us-brooklyn";
+          sourceAddress = "172.31.255.1";
+        };
+        pia2 = {
+          region = "us-new-york-city";
+          sourceAddress = "172.31.255.2";
+        };
+        pia3 = {
+          region = "us-massachusetts";
+          sourceAddress = "172.31.255.3";
+        };
+      };
     };
 
     system.stateVersion = "25.11";

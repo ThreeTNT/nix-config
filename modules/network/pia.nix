@@ -1,50 +1,73 @@
-# PIA WireGuard tunnel. Used on marigold and every offsite-poller-<n>. Adapted from the vpn-proxy module (deleted in
-# ecdf5ed). Two modes (host.pia.background):
+# PIA WireGuard tunnels. Used on marigold and every offsite-poller-<n>. Adapted from the vpn-proxy module (deleted in
+# ecdf5ed). A host runs one or more tunnels (host.pia.tunnels.<name>). Each is one exit IP for the egress pool (one
+# egressd.exit per tunnel, bound to that tunnel's sourceAddress; weather repo) and has its own interface pia-<name>,
+# routing table and units (pia-policy-<name>, pia-tunnel-<name>). Two modes, per tunnel (background):
 #
-#   background = true  (proxy mode; marigold and the pollers): only sockets bound to sourceAddress use PIA, i.e. the
-#                      egress exit proxy (egressd.exit, weather repo). The hosts run other things (on marigold: the
-#                      trader, bookd, the pollers and egressd), and none of them may ever leave through PIA.
-#   background = false (full tunnel): PIA is the host's default route. See "Full-tunnel mode" below.
+#   background = true  (proxy mode; marigold and the pollers): only sockets bound to the tunnel's sourceAddress use
+#                      it, i.e. the egress exit proxies. The hosts run other things (on marigold: the trader, bookd,
+#                      the pollers and egressd), and none of them may ever leave through PIA.
+#   background = false (full tunnel): this tunnel is the host's default route; at most one per host. See "Full-tunnel
+#                      mode" below.
 #
 # The design rules (for background = true; full-tunnel mode relaxes rules 1 and 2 only):
 #
-#   1. PIA never becomes the default route. wg-quick runs with `Table = off`; the tunnel's default route lives only in
-#      table 51820, and only ONE policy rule leads there: `from <sourceAddress> lookup 51820` (pref 100). A
-#      socket goes through PIA only if it binds sourceAddress. The exit proxy does (EXIT_SOURCE_ADDRESS); nothing else
-#      does. The main table is never touched.
-#   2. No kill-switch. There are no firewall filter rules. The only netfilter rule is the SNAT on the pia interface
-#      (see below). When the tunnel is down, table 51820 still has an `unreachable` default, so sourceAddress traffic
-#      fails closed (the exit answers 502) and never falls through to the home route. Everything else carries on.
+#   1. PIA never becomes the default route. wg-quick runs with `Table = off`; each tunnel's default route lives only in
+#      its own table (51830 + the last octet of its sourceAddress), and only ONE policy rule leads there:
+#      `from <sourceAddress> lookup <table>` (pref 80). A socket goes through a tunnel only if it binds that tunnel's
+#      sourceAddress. The exit proxies do (EXIT_SOURCE_ADDRESS); nothing else does. The main table is never touched.
+#   2. No kill-switch. There are no firewall filter rules. The only netfilter rules are the SNATs on the pia-<name>
+#      interfaces (see below). When a tunnel is down, its table still has an `unreachable` default, so its
+#      sourceAddress traffic fails closed (the exit answers 502) and never falls through to the home route.
+#      Everything else carries on.
 #   3. DNS is untouched. There's no `DNS =` line, the PIA resolvers that addKey returns are ignored, and
 #      resolv.conf/resolved are left alone.
 #   4. Tailscale is untouched. Its rules (5210-5270, table 52) are left alone, and the WireGuard endpoint traffic
 #      itself goes out through the main table like everything else.
 #   5. Keys renew themselves. Every connect fetches a fresh token and registers a fresh ephemeral key (addKey,
-#      PIA's manual-connections pattern). pia-watchdog reconnects when the handshake goes stale (the key expired or
-#      the server dropped it), and pia-rekey renews it daily anyway.
+#      PIA's manual-connections pattern). pia-watchdog reconnects a tunnel when its handshake goes stale (the key
+#      expired or the server dropped it), and pia-rekey renews every tunnel daily, one after another.
+#   6. One server per tunnel. egressd counts each exit as one per-IP allowance, so two tunnels behind one PIA server
+#      would make it plan for twice what the vendors allow. A tunnel takes the first server (its regions in preference
+#      order, each region's servers in the server list's order) that no sibling tunnel on this host holds. The claims
+#      are /run/pia/<name>.server, taken under a lock, so tunnels starting together can't pick the same one. Servers
+#      are compared by IP, since two regions can list the same server (ca_ontario and ca_ontario-so did on
+#      2026-12-04). This holds within one host only: tunnels on different hosts don't see each other's claims, so
+#      every PIA host gets regions of its own (see "Regions in use"). And a distinct server is not quite a distinct
+#      exit IP: the IP a tunnel leaves from is not its server's (2026-12-05: different on all nine tunnels, on
+#      Chicago's not even the same network), so check the exit IPs themselves after a change (below).
+#
+# Regions in use: one per tunnel, no fallbacks, disjoint across hosts, and no two sharing a server in the 2026-12-05
+# server list. Keep it that way, and this list current, when adding a tunnel or a host:
+#   marigold          pia1 ca-toronto    pia2 us-chicago        pia3 us-newjersey
+#   offsite-poller-1  pia1 ca-montreal   pia2 ca-ontario        pia3 us-washington-dc
+#   celosia           pia1 us-brooklyn   pia2 us-new-york-city  pia3 us-massachusetts
+# Left out because they share servers with a region above: ca-ontario-so (ca-ontario), us-streaming (us-newjersey).
+# Exit IPs, on every PIA host, all distinct: for n in 1 2 3; do curl --interface 172.31.255.$n https://api.ipify.org; done
 #
 # Why a fixed sourceAddress plus SNAT: PIA hands out a new peer_ip with every key, but EXIT_SOURCE_ADDRESS has to be
-# a fixed IP literal. So the interface carries a fixed private address (sourceAddress), and packets leaving pia are
-# SNATed to whatever peer_ip the current key got (nft table `ip pia_snat`).
+# a fixed IP literal. So each interface carries a fixed private address (its sourceAddress), and packets leaving it
+# are SNATed to whatever peer_ip its current key got (nft table `ip pia_snat_<name>`).
 #
-# Full-tunnel mode (background = false), on top of the above, while the tunnel is up (wg-quick's own pattern, with
+# Full-tunnel mode (background = false), on top of the above, while that tunnel is up (wg-quick's own pattern, with
 # fixed prefs): `lookup main suppress_prefixlength 0` (pref 98) keeps LAN and other connected routes, then
-# `not fwmark 51820 lookup 51820` (pref 99) sends everything else into the tunnel; the WireGuard socket carries fwmark
-# 51820, so the endpoint traffic stays on the main table. Connections that came IN on another interface (port
-# forwards, LAN) get ct mark 51820, and their replies the same fwmark, so they leave the way they came in. Tailscale
-# marks its own traffic and has rules before ours, so it's unaffected. When the tunnel is down the two rules are
-# gone and traffic falls back to the home route (no kill-switch); pia-watchdog brings it back.
+# `not fwmark 51820 lookup <table>` (pref 99) sends everything else into the tunnel. Every tunnel's WireGuard socket
+# carries fwmark 51820, so the endpoint traffic stays on the main table, and the source rules (pref 80) come first, so
+# the background tunnels' traffic still leaves through their own tunnels. Connections that came IN on another
+# interface (port forwards, LAN) get ct mark 51820, and their replies the same fwmark, so they leave the way they came
+# in. Tailscale marks its own traffic and has rules before ours, so it's unaffected. When the tunnel is down the two
+# rules are gone and traffic falls back to the home route (no kill-switch); pia-watchdog brings it back.
 #
 # Credentials: one PIA account for every host, in modules/network/secrets/pia.yaml, encrypted to each PIA host's ssh
 # host key (that directory's .sops.yaml). A new offsite-poller needs its key added there plus `sops updatekeys`.
 #
 # Ops (on the host itself):
-#   credentials : pia-secrets-edit                (restarts the tunnel; commit + push, then pull on the other hosts)
-#   health      : systemctl status pia-tunnel; sudo wg show pia
-#                 journalctl -u pia-tunnel -u pia-watchdog -u pia-rekey
-#   check exit  : curl --interface 172.31.255.1 https://ifconfig.me   (PIA's IP; without --interface: the home IP,
-#                                                                      or PIA's too with background = false)
-#   regions     : sudo pia-probe ca-toronto us-east ...                (throwaway tunnels, the live one is untouched)
+#   credentials : pia-secrets-edit                (restarts the tunnels; commit + push, then pull on the other hosts)
+#   health      : systemctl status 'pia-tunnel-*'; sudo wg show all endpoints; cat /run/pia/*.server
+#                 journalctl -u 'pia-tunnel-*' -u pia-watchdog -u pia-rekey
+#   check exit  : curl --interface 172.31.255.1 https://ifconfig.me   (that tunnel's PIA IP; without --interface: the
+#                                                                      home IP, or the full tunnel's with background = false)
+#   regions     : sudo pia-probe ca-toronto us-east ...                (a throwaway tunnel on every server of each region,
+#                                                                      exit IP against server IP; the live ones are untouched)
 {
   flake.modules.nixos.pia =
     {
@@ -56,33 +79,33 @@
 
     let
       cfg = config.host.pia;
-      inherit (cfg) sourceAddress secretsFile background;
-      regions = cfg.region;
+      inherit (cfg) secretsFile;
       hostName = config.networking.hostName;
-      table = "51820";
-      rulePref = "100";
-      # full-tunnel mode only (see the header): keep connected routes, then everything unmarked into table 51820
+
+      # Every tunnel's WireGuard socket carries this mark; in full-tunnel mode marked traffic stays on the main table.
+      wgMark = "51820";
+      # the source rules: ahead of the full-tunnel rules, so a background tunnel's traffic never lands in the full tunnel
+      rulePref = "80";
+      # full-tunnel mode only (see the header): keep connected routes, then everything unmarked into its table
       fullMainPref = "98";
       fullTunnelPref = "99";
 
-      # full-tunnel mode only: connections that came in on another interface reply the way they came in
-      fullTunnelNft = lib.optionalString (!background) ''
-        chain inbound {
-          type filter hook prerouting priority mangle; policy accept;
-          iifname != "pia" ct state new ct mark set ${table}
-          iifname != "pia" ct mark ${table} meta mark set ${table}
-        }
-        chain replies {
-          type route hook output priority mangle; policy accept;
-          ct mark ${table} meta mark set ${table}
-        }
-      '';
-      fullTunnelUp =
-        lib.optionalString (!background)
-          "; ${ip} rule add pref ${fullMainPref} lookup main suppress_prefixlength 0; ${ip} rule add pref ${fullTunnelPref} not fwmark ${table} lookup ${table}";
-      fullTunnelDown =
-        lib.optionalString (!background)
-          "; ${ip} rule del pref ${fullMainPref} 2>/dev/null; ${ip} rule del pref ${fullTunnelPref} 2>/dev/null; true";
+      lastOctet = addr: lib.toInt (lib.last (lib.splitString "." addr));
+
+      # The tunnels as a list, with what each one's name and sourceAddress fix. Nothing depends on the attrset's order,
+      # so adding, removing or renaming a tunnel never moves another one's table or address.
+      tunnels = lib.mapAttrsToList (name: t: {
+        inherit name;
+        inherit (t) background region sourceAddress;
+        iface = "pia-${name}";
+        table = toString (51830 + lastOctet t.sourceAddress);
+        unit = "pia-tunnel-${name}";
+        policyUnit = "pia-policy-${name}";
+        snatTable = "pia_snat_${name}";
+        claim = "/run/pia/${name}.server";
+      }) cfg.tunnels;
+      tunnelUnits = map (t: "${t.unit}.service") tunnels;
+      allRegions = lib.unique (lib.concatMap (t: t.region) tunnels);
 
       ip = "${pkgs.iproute2}/bin/ip";
       nft = "${pkgs.nftables}/bin/nft";
@@ -146,6 +169,7 @@
           nftables
           systemd
           coreutils
+          util-linux # flock
         ]
       );
 
@@ -174,18 +198,35 @@
         done
       '';
 
-      # The policy plumbing that has to exist even while the tunnel is down: the source rule, plus an unreachable
-      # default in table 51820. While pia is down, sourceAddress traffic hits `unreachable` and doesn't fall through
+      # A tunnel's policy plumbing that has to exist even while it is down: its source rule, plus an unreachable default
+      # in its table. While the tunnel is down, its sourceAddress traffic hits `unreachable` and doesn't fall through
       # to the main table (and so to the home IP). Idempotent.
-      piaPolicy = pkgs.writeShellScript "pia-policy" ''
-        export PATH="${binPath}:$PATH"
-        set -eu
-        while ip rule del pref ${rulePref} 2>/dev/null; do :; done
-        ip rule add pref ${rulePref} from ${sourceAddress} lookup ${table}
-        ip route replace unreachable default metric 4096 table ${table}
-      '';
+      mkPolicy =
+        t:
+        pkgs.writeShellScript "pia-policy-${t.name}" ''
+          export PATH="${binPath}:$PATH"
+          set -eu
+          while ip rule del pref ${rulePref} from ${t.sourceAddress} 2>/dev/null; do :; done
+          ip rule add pref ${rulePref} from ${t.sourceAddress} lookup ${t.table}
+          ip route replace unreachable default metric 4096 table ${t.table}
 
-      # ExecCondition of pia-tunnel: exit 1 (skip the start) while the credentials are still placeholders.
+          # what the single-tunnel layout (before 2026-12-04: interface pia, table 51820 at pref 100) left behind
+          while ip rule del pref 100 lookup 51820 2>/dev/null; do :; done
+          ip route flush table 51820 2>/dev/null || true
+          rm -f /etc/wireguard/pia.conf /etc/wireguard/pia-snat.nft
+        '';
+
+      # ExecStop of pia-policy-<name>, i.e. the tunnel was removed from the config (or the unit changed). The tunnel
+      # requires this unit and is ordered after it, so it has stopped first and its address is already gone.
+      mkPolicyStop =
+        t:
+        pkgs.writeShellScript "pia-policy-${t.name}-stop" ''
+          export PATH="${binPath}:$PATH"
+          while ip rule del pref ${rulePref} from ${t.sourceAddress} 2>/dev/null; do :; done
+          ip route flush table ${t.table} 2>/dev/null || true
+        '';
+
+      # ExecCondition of the tunnels: exit 1 (skip the start) while the credentials are still placeholders.
       piaHasCreds = pkgs.writeShellScript "pia-has-creds" ''
         set -eu
         eval "$(${piaReadCreds}/bin/pia-read-creds)"
@@ -195,101 +236,152 @@
         fi
       '';
 
-      # Runs as root in ExecStartPre of pia-tunnel: auth, then serverlist, then addKey, then /etc/wireguard/pia.conf
-      # plus the SNAT ruleset. Ephemeral keys and a fresh token every time (PIA tokens live 24h; none is cached).
-      piaGenerateConf = pkgs.writeShellScriptBin "pia-generate-conf" ''
-            export PATH="${binPath}:$PATH"
-            set -euo pipefail
+      # Runs as root in ExecStartPre of pia-tunnel-<name>: auth, then serverlist, then a server no sibling holds (rule
+      # 6), then addKey, then /etc/wireguard/pia-<name>.conf plus its SNAT ruleset. Ephemeral keys and a fresh token
+      # every time (PIA tokens live 24h; none is cached).
+      mkGenerateConf =
+        t:
+        let
+          siblingClaims = map (s: s.claim) (lib.filter (s: s.name != t.name) tunnels);
 
-            eval "$(${piaReadCreds}/bin/pia-read-creds)"
-            if [[ "$username" == CHANGEME* ]]; then
-              echo "pia: credentials are still placeholders: run pia-secrets-edit on ${hostName}" >&2
-              exit 1 # normally unreachable: ExecCondition (piaHasCreds) skips the start first
-            fi
-
-            # leftovers from an unclean stop (crash, kill -9): wg-quick up refuses an existing interface, and stale
-            # full-tunnel rules would send the API calls below into a dead tunnel
-            ip link del pia 2>/dev/null || true
+          # full-tunnel mode only (see the header): connections that came in on another interface reply the way they
+          # came in
+          fullTunnelNft = lib.optionalString (!t.background) ''
+            chain inbound {
+              type filter hook prerouting priority mangle; policy accept;
+              iifname != "${t.iface}" ct state new ct mark set ${wgMark}
+              iifname != "${t.iface}" ct mark ${wgMark} meta mark set ${wgMark}
+            }
+            chain replies {
+              type route hook output priority mangle; policy accept;
+              ct mark ${wgMark} meta mark set ${wgMark}
+            }
+          '';
+          fullTunnelUp =
+            lib.optionalString (!t.background)
+              "; ${ip} rule add pref ${fullMainPref} lookup main suppress_prefixlength 0; ${ip} rule add pref ${fullTunnelPref} not fwmark ${wgMark} lookup ${t.table}";
+          fullTunnelDown =
+            lib.optionalString (!t.background)
+              "; ${ip} rule del pref ${fullMainPref} 2>/dev/null; ${ip} rule del pref ${fullTunnelPref} 2>/dev/null; true";
+          # stale full-tunnel rules from an unclean stop would send the API calls below into a dead tunnel
+          fullTunnelCleanup = lib.optionalString (!t.background) ''
             while ip rule del pref ${fullMainPref} 2>/dev/null; do :; done
             while ip rule del pref ${fullTunnelPref} 2>/dev/null; do :; done
+          '';
+        in
+        pkgs.writeShellScriptBin "pia-generate-conf-${t.name}" ''
+              export PATH="${binPath}:$PATH"
+              set -euo pipefail
 
-            token=$(curl -fsS --max-time 25 --location --request POST \
-              https://www.privateinternetaccess.com/api/client/v2/token \
-              --form-string "username=$username" --form-string "password=$password" | jq -er .token) \
-              || { echo "pia: token fetch failed (bad credentials?)" >&2; exit 1; }
+              eval "$(${piaReadCreds}/bin/pia-read-creds)"
+              if [[ "$username" == CHANGEME* ]]; then
+                echo "pia-${t.name}: credentials are still placeholders: run pia-secrets-edit on ${hostName}" >&2
+                exit 1 # normally unreachable: ExecCondition (piaHasCreds) skips the start first
+              fi
 
-            servers=$(curl -fsS --max-time 25 --compressed -H 'Accept: application/json' \
-              https://serverlist.piaservers.net/vpninfo/servers/v6 | head -n1) \
-              || { echo "pia: serverlist fetch failed" >&2; exit 1; }
+              # leftovers from an unclean stop (crash, kill -9): wg-quick up refuses an existing interface
+              ip link del ${t.iface} 2>/dev/null || true
+              ${fullTunnelCleanup}
+              token=$(curl -fsS --max-time 25 --location --request POST \
+                https://www.privateinternetaccess.com/api/client/v2/token \
+                --form-string "username=$username" --form-string "password=$password" | jq -er .token) \
+                || { echo "pia-${t.name}: token fetch failed (bad credentials?)" >&2; exit 1; }
 
-            # first region (in preference order) that's in the list, online, and accepts our key
-            region=""
-            for r in ${lib.escapeShellArgs regions}; do
-              rjson=$(jq -e --arg r "$r" 'def norm: ascii_downcase | gsub("[ _-]"; ""); [.regions[] | select((.id|norm) == ($r|norm) or (.name|norm) == ($r|norm))][0] // empty' <<<"$servers") \
-                || { echo "pia: region '$r' not in the server list, trying the next" >&2; continue; }
-              jq -e '.offline != true' <<<"$rjson" >/dev/null \
-                || { echo "pia: region '$r' is offline, trying the next" >&2; continue; }
-              wg_ip=$(jq -r '.servers.wg[0].ip' <<<"$rjson")
-              wg_cn=$(jq -r '.servers.wg[0].cn' <<<"$rjson")
+              servers=$(curl -fsS --max-time 25 --compressed -H 'Accept: application/json' \
+                https://serverlist.piaservers.net/vpninfo/servers/v6 | head -n1) \
+                || { echo "pia-${t.name}: serverlist fetch failed" >&2; exit 1; }
 
-              priv=$(wg genkey)
-              pub=$(wg pubkey <<<"$priv")
+              # Rule 6. The lock is held until this tunnel's claim is written, so a sibling starting at the same time
+              # sees it.
+              mkdir -p /run/pia
+              exec 9>/run/pia/select.lock
+              flock -w 120 9 || { echo "pia-${t.name}: timed out waiting for /run/pia/select.lock" >&2; exit 1; }
+              rm -f ${t.claim}
+              declare -A held=()
+              for f in ${lib.escapeShellArgs siblingClaims}; do
+                if [[ -s "$f" ]]; then held[$(<"$f")]=1; fi
+              done
 
-              wgjson=$(curl -fsS -G --max-time 25 \
-                --connect-to "$wg_cn::$wg_ip:" --cacert ${piaCA} \
-                --data-urlencode "pt=$token" --data-urlencode "pubkey=$pub" \
-                "https://$wg_cn:1337/addKey") \
-                || { echo "pia: addKey request to '$r' ($wg_cn) failed, trying the next" >&2; continue; }
-              jq -e '.status == "OK"' <<<"$wgjson" >/dev/null \
-                || { echo "pia: addKey rejected by '$r': $wgjson" >&2; continue; }
-              region=$r
-              break
-            done
-            [[ -n "$region" ]] || { echo "pia: no region of ${toString regions} worked" >&2; exit 1; }
+              # first region (in preference order) that's in the list, online, and has a server that no sibling holds
+              # and that accepts our key
+              region=""
+              for r in ${lib.escapeShellArgs t.region}; do
+                rjson=$(jq -e --arg r "$r" 'def norm: ascii_downcase | gsub("[ _-]"; ""); [.regions[] | select((.id|norm) == ($r|norm) or (.name|norm) == ($r|norm))][0] // empty' <<<"$servers") \
+                  || { echo "pia-${t.name}: region '$r' not in the server list, trying the next" >&2; continue; }
+                jq -e '.offline != true' <<<"$rjson" >/dev/null \
+                  || { echo "pia-${t.name}: region '$r' is offline, trying the next" >&2; continue; }
 
-            peer_ip=$(jq -r .peer_ip <<<"$wgjson")
-            server_key=$(jq -r .server_key <<<"$wgjson")
-            server_port=$(jq -r .server_port <<<"$wgjson")
+                mapfile -t candidates < <(jq -r '.servers.wg[]? | "\(.ip) \(.cn)"' <<<"$rjson")
+                for c in "''${candidates[@]}"; do
+                  read -r wg_ip wg_cn <<<"$c"
+                  if [[ -n "''${held[$wg_ip]:-}" ]]; then
+                    echo "pia-${t.name}: '$r': $wg_cn ($wg_ip) is held by a sibling tunnel, trying the next" >&2
+                    continue
+                  fi
 
-            umask 077
-            mkdir -p /etc/wireguard
+                  priv=$(wg genkey)
+                  pub=$(wg pubkey <<<"$priv")
 
-            # outgoing on pia: rewrite sourceAddress to this key's peer_ip (the only source PIA's server accepts).
-            # The replies are un-NATed by conntrack back to sourceAddress.
-            cat > /etc/wireguard/pia-snat.nft <<EOF
-        table ip pia_snat
-        delete table ip pia_snat
-        table ip pia_snat {
-          chain postrouting {
-            type nat hook postrouting priority srcnat; policy accept;
-            oifname "pia" snat to $peer_ip
-          }
-        ${fullTunnelNft}}
-        EOF
+                  wgjson=$(curl -fsS -G --max-time 25 \
+                    --connect-to "$wg_cn::$wg_ip:" --cacert ${piaCA} \
+                    --data-urlencode "pt=$token" --data-urlencode "pubkey=$pub" \
+                    "https://$wg_cn:1337/addKey") \
+                    || { echo "pia-${t.name}: addKey request to '$r' ($wg_cn) failed, trying the next" >&2; continue; }
+                  jq -e '.status == "OK"' <<<"$wgjson" >/dev/null \
+                    || { echo "pia-${t.name}: addKey rejected by '$r' ($wg_cn): $wgjson" >&2; continue; }
+                  region=$r
+                  break
+                done
+                if [[ -n "$region" ]]; then break; fi
+              done
+              [[ -n "$region" ]] || { echo "pia-${t.name}: no free server of ${toString t.region} worked" >&2; exit 1; }
 
-            # No DNS line (rule 3). Table = off (rule 1): the only routes into the tunnel are table ${table}'s rules.
-            cat > /etc/wireguard/pia.conf <<EOF
-        # generated by pia-generate-conf ($region, $wg_cn, peer $peer_ip) at $(date -Is)
-        [Interface]
-        Address = ${sourceAddress}/32
-        PrivateKey = $priv
-        MTU = 1380
-        Table = off
-        FwMark = ${table}
-        PostUp = ${nft} -f /etc/wireguard/pia-snat.nft; ${ip} route replace default dev pia table ${table}${fullTunnelUp}
-        PostDown = ${nft} delete table ip pia_snat 2>/dev/null || true${fullTunnelDown}
+              echo "$wg_ip" > ${t.claim}
+              exec 9>&-
 
-        [Peer]
-        PublicKey = $server_key
-        AllowedIPs = 0.0.0.0/0
-        Endpoint = $wg_ip:$server_port
-        PersistentKeepalive = 25
-        EOF
-            echo "pia: $region: registered with $wg_cn ($wg_ip): peer $peer_ip, port $server_port"
-      '';
+              peer_ip=$(jq -r .peer_ip <<<"$wgjson")
+              server_key=$(jq -r .server_key <<<"$wgjson")
+              server_port=$(jq -r .server_port <<<"$wgjson")
 
-      # Every 2 min: placeholder creds? Do nothing. Tunnel not active, or handshake stale (>180s: the key expired or
-      # the server dropped it)? Reconnect, which registers a fresh key.
+              umask 077
+              mkdir -p /etc/wireguard
+
+              # outgoing on ${t.iface}: rewrite its sourceAddress to this key's peer_ip (the only source PIA's server
+              # accepts). The replies are un-NATed by conntrack back to the sourceAddress.
+              cat > /etc/wireguard/${t.iface}-snat.nft <<EOF
+          table ip ${t.snatTable}
+          delete table ip ${t.snatTable}
+          table ip ${t.snatTable} {
+            chain postrouting {
+              type nat hook postrouting priority srcnat; policy accept;
+              oifname "${t.iface}" snat to $peer_ip
+            }
+          ${fullTunnelNft}}
+          EOF
+
+              # No DNS line (rule 3). Table = off (rule 1): the only routes into the tunnel are table ${t.table}'s rules.
+              cat > /etc/wireguard/${t.iface}.conf <<EOF
+          # generated by pia-generate-conf-${t.name} ($region, $wg_cn, peer $peer_ip) at $(date -Is)
+          [Interface]
+          Address = ${t.sourceAddress}/32
+          PrivateKey = $priv
+          MTU = 1380
+          Table = off
+          FwMark = ${wgMark}
+          PostUp = ${nft} -f /etc/wireguard/${t.iface}-snat.nft; ${ip} route replace default dev ${t.iface} table ${t.table}${fullTunnelUp}
+          PostDown = ${nft} delete table ip ${t.snatTable} 2>/dev/null || true${fullTunnelDown}
+
+          [Peer]
+          PublicKey = $server_key
+          AllowedIPs = 0.0.0.0/0
+          Endpoint = $wg_ip:$server_port
+          PersistentKeepalive = 25
+          EOF
+              echo "pia-${t.name}: $region: registered with $wg_cn ($wg_ip): peer $peer_ip, port $server_port"
+        '';
+
+      # Every 2 min, per tunnel: placeholder creds? Do nothing. Tunnel not active, or handshake stale (>180s: the key
+      # expired or the server dropped it)? Reconnect, which registers a fresh key.
       piaWatchdog = pkgs.writeShellScriptBin "pia-watchdog" ''
         export PATH="${binPath}:$PATH"
         set -u
@@ -297,24 +389,29 @@
         eval "$(${piaReadCreds}/bin/pia-read-creds)" || exit 0
         [[ "$username" == CHANGEME* ]] && exit 0
 
-        if ! systemctl is-active --quiet pia-tunnel.service; then
-          echo "pia: tunnel not active, starting it"
-          systemctl restart pia-tunnel.service
-          exit 0
-        fi
+        check() { # <unit> <interface>
+          local unit=$1 iface=$2 hs now
+          if ! systemctl is-active --quiet "$unit"; then
+            echo "pia: $unit not active, starting it"
+            systemctl restart "$unit"
+            return
+          fi
+          hs=$(wg show "$iface" latest-handshakes 2>/dev/null | awk '{print $2}')
+          now=$(date +%s)
+          if [[ -z "$hs" || "$hs" == 0 ]] || (( now - hs > 180 )); then
+            echo "pia: $iface handshake stale (''${hs:-none}), reconnecting with a fresh key"
+            systemctl restart "$unit"
+          fi
+        }
 
-        hs=$(wg show pia latest-handshakes 2>/dev/null | awk '{print $2}')
-        now=$(date +%s)
-        if [[ -z "''${hs:-}" || "$hs" == 0 ]] || (( now - hs > 180 )); then
-          echo "pia: handshake stale (''${hs:-none}), reconnecting with a fresh key"
-          systemctl restart pia-tunnel.service
-        fi
+        ${lib.concatMapStringsSep "\n" (t: "check ${t.unit}.service ${t.iface}") tunnels}
       '';
 
-      # Region prober: for each region, it brings up a THROWAWAY tunnel (iface piaprobe, table 51821, rule pref 90,
-      # bound to its own peer_ip), measures exit IP, country and RTT with curl --interface, then tears it all down. The
-      # live tunnel isn't touched. Pref 90 is ahead of the full-tunnel rules, and the probe's WireGuard socket carries
-      # fwmark 51820, so in full-tunnel mode it doesn't nest inside pia.
+      # Region prober: for every server of each region, it brings up a THROWAWAY tunnel (iface piaprobe, table 51821,
+      # rule pref 90, bound to its own peer_ip), measures exit IP (against the server's IP: rule 6 tells servers apart
+      # by IP), country and RTT with curl --interface, then tears it all down. The live tunnels aren't touched. Pref 90
+      # is ahead of the full-tunnel rules, and the probe's WireGuard socket carries fwmark 51820, so in full-tunnel mode
+      # it doesn't nest inside the full tunnel.
       piaProbe = pkgs.writeShellScriptBin "pia-probe" ''
             export PATH="${binPath}:$PATH"
             set -u
@@ -328,7 +425,7 @@
             fi
 
             regions=("$@")
-            [[ $# -gt 0 ]] || regions=(${lib.escapeShellArgs regions} us-east)
+            [[ $# -gt 0 ]] || regions=(${lib.escapeShellArgs allRegions} us-east)
 
             tmp=$(mktemp -d)
             trap 'wg-quick down "$tmp/piaprobe.conf" >/dev/null 2>&1; rm -rf "$tmp"' EXIT
@@ -345,27 +442,30 @@
               echo "== $r"
               rjson=$(jq -e --arg r "$r" 'def norm: ascii_downcase | gsub("[ _-]"; ""); [.regions[] | select((.id|norm) == ($r|norm) or (.name|norm) == ($r|norm))][0] // empty' <<<"$servers") \
                 || { echo "   region not found in server list"; continue; }
-              wg_ip=$(jq -r '.servers.wg[0].ip' <<<"$rjson")
-              wg_cn=$(jq -r '.servers.wg[0].cn' <<<"$rjson")
 
-              priv=$(wg genkey); pub=$(wg pubkey <<<"$priv")
-              wgjson=$(curl -fsS -G --max-time 25 \
-                --connect-to "$wg_cn::$wg_ip:" --cacert ${piaCA} \
-                --data-urlencode "pt=$token" --data-urlencode "pubkey=$pub" \
-                "https://$wg_cn:1337/addKey") || { echo "   addKey request failed"; continue; }
-              jq -e '.status == "OK"' <<<"$wgjson" >/dev/null || { echo "   addKey rejected"; continue; }
-              peer_ip=$(jq -r .peer_ip <<<"$wgjson")
-              server_key=$(jq -r .server_key <<<"$wgjson")
-              server_port=$(jq -r .server_port <<<"$wgjson")
+              mapfile -t candidates < <(jq -r '.servers.wg[]? | "\(.ip) \(.cn)"' <<<"$rjson")
+              for c in "''${candidates[@]}"; do
+                read -r wg_ip wg_cn <<<"$c"
+                at="$wg_cn ($wg_ip)"
 
-              umask 077
-              cat > "$tmp/piaprobe.conf" <<EOF
+                priv=$(wg genkey); pub=$(wg pubkey <<<"$priv")
+                wgjson=$(curl -fsS -G --max-time 25 \
+                  --connect-to "$wg_cn::$wg_ip:" --cacert ${piaCA} \
+                  --data-urlencode "pt=$token" --data-urlencode "pubkey=$pub" \
+                  "https://$wg_cn:1337/addKey") || { echo "   $at: addKey request failed"; continue; }
+                jq -e '.status == "OK"' <<<"$wgjson" >/dev/null || { echo "   $at: addKey rejected"; continue; }
+                peer_ip=$(jq -r .peer_ip <<<"$wgjson")
+                server_key=$(jq -r .server_key <<<"$wgjson")
+                server_port=$(jq -r .server_port <<<"$wgjson")
+
+                umask 077
+                cat > "$tmp/piaprobe.conf" <<EOF
         [Interface]
         Address = $peer_ip/32
         PrivateKey = $priv
         MTU = 1380
         Table = off
-        FwMark = 51820
+        FwMark = ${wgMark}
         PostUp = ip rule del pref 90 2>/dev/null || true; ip rule add pref 90 from $peer_ip table 51821; ip route replace default dev piaprobe table 51821
         PostDown = ip rule del pref 90 2>/dev/null || true; ip route flush table 51821
 
@@ -375,23 +475,26 @@
         Endpoint = $wg_ip:$server_port
         PersistentKeepalive = 25
         EOF
-              wg-quick up "$tmp/piaprobe.conf" >/dev/null 2>&1 || { echo "   wg-quick up failed"; continue; }
+                wg-quick up "$tmp/piaprobe.conf" >/dev/null 2>&1 || { echo "   $at: wg-quick up failed"; continue; }
 
-              exit_ip=$(curl -fsS -m 20 --interface "$peer_ip" https://api.ipify.org 2>/dev/null || echo FAIL)
-              if [[ "$exit_ip" == FAIL || -z "$exit_ip" ]]; then
-                echo "   exit-ip: FAIL (tunnel broken)"
-              else
-                rtt=$(curl -fsS -o /dev/null -m 20 --interface "$peer_ip" -w '%{time_total}' https://api.ipify.org 2>/dev/null || echo "?")
-                country=$(curl -fsS -m 10 "http://ip-api.com/json/$exit_ip?fields=countryCode" 2>/dev/null | jq -r .countryCode 2>/dev/null || echo "?")
-                echo "   $wg_cn  exit-ip: $exit_ip ($country)  rtt: ''${rtt}s"
-              fi
+                exit_ip=$(curl -fsS -m 20 --interface "$peer_ip" https://api.ipify.org 2>/dev/null || echo FAIL)
+                if [[ "$exit_ip" == FAIL || -z "$exit_ip" ]]; then
+                  echo "   $at  exit-ip: FAIL (tunnel broken)"
+                else
+                  rtt=$(curl -fsS -o /dev/null -m 20 --interface "$peer_ip" -w '%{time_total}' https://api.ipify.org 2>/dev/null || echo "?")
+                  country=$(curl -fsS -m 10 "http://ip-api.com/json/$exit_ip?fields=countryCode" 2>/dev/null | jq -r .countryCode 2>/dev/null || echo "?")
+                  same="the server's IP"
+                  [[ "$exit_ip" == "$wg_ip" ]] || same="NOT the server's IP"
+                  echo "   $at  exit-ip: $exit_ip ($country, $same)  rtt: ''${rtt}s"
+                fi
 
-              wg-quick down "$tmp/piaprobe.conf" >/dev/null 2>&1
+                wg-quick down "$tmp/piaprobe.conf" >/dev/null 2>&1
+              done
             done
       '';
 
       # Edit the PIA credentials ON this host: it converts the host ssh key to its age identity, runs $EDITOR on the
-      # encrypted file, then restarts the tunnel.
+      # encrypted file, then restarts the tunnels.
       piaSecretsEdit = pkgs.writeShellScriptBin "pia-secrets-edit" ''
         set -euo pipefail
         [[ $EUID == 0 ]] || exec sudo "$0" "$@"
@@ -413,43 +516,66 @@
 
         SOPS_AGE_KEY_FILE="$key" ${pkgs.sops}/bin/sops ${secretsFile}
 
-        echo "pia: secrets updated, restarting the tunnel"
-        systemctl restart pia-tunnel.service 2>/dev/null || true
-        echo "pia: check: journalctl -u pia-tunnel -f"
+        echo "pia: secrets updated, restarting the tunnels"
+        systemctl restart ${lib.escapeShellArgs tunnelUnits} 2>/dev/null || true
+        echo "pia: check: journalctl -u 'pia-tunnel-*' -f"
       '';
     in
     {
       options.host.pia = {
-        background = lib.mkOption {
-          type = lib.types.bool;
-          default = true;
-          description = ''
-            Proxy mode: only sockets bound to sourceAddress (the egress exit proxy) go through PIA, and nothing
-            else on the host is routed through it. false makes PIA the host's default route (full tunnel).
-          '';
-        };
+        tunnels = lib.mkOption {
+          type = lib.types.attrsOf (
+            lib.types.submodule {
+              options = {
+                background = lib.mkOption {
+                  type = lib.types.bool;
+                  default = true;
+                  description = ''
+                    Proxy mode: only sockets bound to this tunnel's sourceAddress (its egress exit proxy) go through
+                    it, and nothing else on the host is routed through it. false makes this tunnel the host's default
+                    route (full tunnel); at most one tunnel per host.
+                  '';
+                };
 
-        region = lib.mkOption {
-          type = with lib.types; coercedTo str lib.singleton (nonEmptyListOf str);
-          example = [
-            "ca-montreal"
-            "ca-toronto"
-          ];
-          description = ''
-            PIA region (server-list id or name, e.g. "ca-toronto"), or a list in preference order: the closest
-            first, the rest as fallbacks when one is offline or refuses the key. `sudo pia-probe <region>...`
-            measures candidates.
-          '';
-        };
+                region = lib.mkOption {
+                  type = with lib.types; coercedTo str lib.singleton (nonEmptyListOf str);
+                  example = [
+                    "ca-toronto"
+                    "ca-ontario"
+                  ];
+                  description = ''
+                    PIA region (server-list id or name, e.g. "ca-toronto"), or a list in preference order: the closest
+                    first, the rest as fallbacks when one is offline, refuses the key, or has no server left that a
+                    sibling tunnel doesn't hold. `sudo pia-probe <region>...` measures candidates.
+                  '';
+                };
 
-        sourceAddress = lib.mkOption {
-          type = lib.types.str;
-          default = "172.31.255.1";
+                sourceAddress = lib.mkOption {
+                  type = lib.types.strMatching "[0-9]{1,3}(\\.[0-9]{1,3}){3}";
+                  example = "172.31.255.1";
+                  description = ''
+                    The fixed address this tunnel's exit proxy binds (EXIT_SOURCE_ADDRESS in the weather repo's exit
+                    unit). Set explicitly, never derived, so it can't move when tunnels are added, removed or renamed.
+                    Its last octet numbers the tunnel's routing table (51830 + it), so that octet is unique per host.
+                    Pick it in 172.31.255.0/24: outside 10/8 (PIA's peer and DNS addresses, and the home LAN),
+                    100.64/10 (tailscale) and 192.168.193/24 (zerotier). It never leaves the box: it's SNATed to
+                    peer_ip on the way out.
+                  '';
+                };
+              };
+            }
+          );
+          default = { };
+          example = lib.literalExpression ''
+            {
+              exit1 = { region = [ "ca-toronto" "ca-ontario" ]; sourceAddress = "172.31.255.1"; };
+              exit2 = { region = [ "ca-toronto" "ca-ontario" ]; sourceAddress = "172.31.255.2"; };
+            }
+          '';
           description = ''
-            The fixed address the exit proxy binds (EXIT_SOURCE_ADDRESS); with background = true, only sockets
-            bound to it use the tunnel.
-            It's outside 10/8 (PIA's peer and DNS addresses, and the home LAN), 100.64/10 (tailscale) and
-            192.168.193/24 (zerotier). It never leaves the box: it's SNATed to peer_ip on the way out.
+            The PIA tunnels, by name: 1-11 lowercase letters or digits (the interface is pia-<name>, the units
+            pia-tunnel-<name> and pia-policy-<name>). Each one is one exit IP: no two tunnels on a host share a PIA
+            server (rule 6 in modules/network/pia.nix).
           '';
         };
 
@@ -463,7 +589,36 @@
         };
       };
 
-      config = {
+      config = lib.mkIf (tunnels != [ ]) {
+        assertions = [
+          {
+            assertion = lib.count (t: !t.background) tunnels <= 1;
+            message = "host.pia.tunnels: at most one tunnel can have background = false (a host has one default route)";
+          }
+          {
+            assertion =
+              let
+                octets = map (t: lastOctet t.sourceAddress) tunnels;
+              in
+              lib.length (lib.unique octets) == lib.length octets;
+            message = "host.pia.tunnels: every sourceAddress needs its own last octet (it numbers the tunnel's routing table)";
+          }
+        ]
+        ++ lib.concatMap (t: [
+          {
+            assertion = builtins.match "[a-z0-9]{1,11}" t.name != null;
+            message = "host.pia.tunnels.${t.name}: the name must be 1-11 lowercase letters or digits (the interface is pia-<name>)";
+          }
+          {
+            assertion =
+              let
+                o = lastOctet t.sourceAddress;
+              in
+              o >= 1 && o <= 254;
+            message = "host.pia.tunnels.${t.name}: sourceAddress ${t.sourceAddress} must end in 1-254";
+          }
+        ]) tunnels;
+
         environment.systemPackages = [
           pkgs.wireguard-tools
           piaProbe
@@ -471,8 +626,7 @@
         ];
 
         # the tunnels are wg-quick's, not NetworkManager's
-        networking.networkmanager.unmanaged = [
-          "interface-name:pia"
+        networking.networkmanager.unmanaged = map (t: "interface-name:${t.iface}") tunnels ++ [
           "interface-name:piaprobe"
         ];
 
@@ -480,52 +634,76 @@
           "d /etc/wireguard 0700 root root -"
         ];
 
-        # The rule and the unreachable fallback, independent of the tunnel's lifecycle (see piaPolicy).
-        systemd.services.pia-policy = {
-          description = "PIA policy routing: ${sourceAddress} -> table ${table} (unreachable while the tunnel is down)";
-          wantedBy = [ "multi-user.target" ];
-          before = [ "pia-tunnel.service" ];
-          after = [ "network-pre.target" ];
-          serviceConfig = {
-            Type = "oneshot";
-            RemainAfterExit = true;
-            ExecStart = piaPolicy;
-          };
-        };
+        systemd.services =
+          lib.listToAttrs (
+            lib.concatMap (t: [
+              # The rule and the unreachable fallback, independent of the tunnel's lifecycle (see mkPolicy).
+              (lib.nameValuePair t.policyUnit {
+                description = "PIA policy routing for ${t.name}: ${t.sourceAddress} -> table ${t.table} (unreachable while the tunnel is down)";
+                wantedBy = [ "multi-user.target" ];
+                before = [ "${t.unit}.service" ];
+                after = [ "network-pre.target" ];
+                serviceConfig = {
+                  Type = "oneshot";
+                  RemainAfterExit = true;
+                  ExecStart = mkPolicy t;
+                  ExecStop = mkPolicyStop t;
+                };
+              })
 
-        systemd.services.pia-tunnel = {
-          description =
-            "PIA WireGuard tunnel (${lib.head regions} first), "
-            + (if background then "for sockets bound to ${sourceAddress} only" else "as the default route");
-          documentation = [ "https://github.com/pia-foss/manual-connections" ];
-          after = [
-            "network-online.target"
-            "pia-policy.service"
-          ];
-          wants = [ "network-online.target" ];
-          requires = [ "pia-policy.service" ];
-          wantedBy = [ "multi-user.target" ];
-          serviceConfig = {
-            Type = "oneshot";
-            RemainAfterExit = true;
-            # placeholder credentials: the start is skipped (not failed), so there's no restart loop.
-            # pia-secrets-edit starts it once real credentials are in.
-            ExecCondition = "+${piaHasCreds}";
-            ExecStartPre = "+${piaGenerateConf}/bin/pia-generate-conf";
-            ExecStart = "${pkgs.wireguard-tools}/bin/wg-quick up /etc/wireguard/pia.conf";
-            ExecStop = "${pkgs.wireguard-tools}/bin/wg-quick down /etc/wireguard/pia.conf";
-            Restart = "on-failure";
-            RestartSec = 120;
-          };
-        };
+              (lib.nameValuePair t.unit {
+                description =
+                  "PIA WireGuard tunnel ${t.name} (${lib.head t.region} first), "
+                  + (if t.background then "for sockets bound to ${t.sourceAddress} only" else "as the default route");
+                documentation = [ "https://github.com/pia-foss/manual-connections" ];
+                after = [
+                  "network-online.target"
+                  "${t.policyUnit}.service"
+                ];
+                wants = [ "network-online.target" ];
+                requires = [ "${t.policyUnit}.service" ];
+                wantedBy = [ "multi-user.target" ];
+                serviceConfig = {
+                  Type = "oneshot";
+                  RemainAfterExit = true;
+                  # placeholder credentials: the start is skipped (not failed), so there's no restart loop.
+                  # pia-secrets-edit starts it once real credentials are in.
+                  ExecCondition = "+${piaHasCreds}";
+                  ExecStartPre = "+${mkGenerateConf t}/bin/pia-generate-conf-${t.name}";
+                  ExecStart = "${pkgs.wireguard-tools}/bin/wg-quick up /etc/wireguard/${t.iface}.conf";
+                  ExecStop = "${pkgs.wireguard-tools}/bin/wg-quick down /etc/wireguard/${t.iface}.conf";
+                  # release the server (rule 6); also runs when the start failed
+                  ExecStopPost = "${pkgs.coreutils}/bin/rm -f ${t.claim}";
+                  Restart = "on-failure";
+                  RestartSec = 120;
+                };
+              })
+            ]) tunnels
+          )
+          // {
+            pia-watchdog = {
+              description = "PIA watchdog (every tunnel up, handshakes fresh)";
+              serviceConfig = {
+                Type = "oneshot";
+                ExecStart = "${piaWatchdog}/bin/pia-watchdog";
+              };
+            };
 
-        systemd.services.pia-watchdog = {
-          description = "PIA watchdog (tunnel up, handshake fresh)";
-          serviceConfig = {
-            Type = "oneshot";
-            ExecStart = "${piaWatchdog}/bin/pia-watchdog";
+            # one tunnel at a time, so the host's PIA exits don't all drop out together
+            pia-rekey = {
+              description = "PIA daily key renewal (reconnect each tunnel with a fresh token and key)";
+              serviceConfig = {
+                Type = "oneshot";
+                ExecStart = pkgs.writeShellScript "pia-rekey" ''
+                  for u in ${lib.escapeShellArgs tunnelUnits}; do
+                    ${pkgs.systemd}/bin/systemctl try-restart "$u" \
+                      || echo "pia: $u: rekey failed (pia-watchdog retries)" >&2
+                  done
+                '';
+              };
+            };
           };
-        };
+
         systemd.timers.pia-watchdog = {
           description = "Run the PIA watchdog every 2 minutes";
           wantedBy = [ "timers.target" ];
@@ -537,16 +715,9 @@
         };
 
         # Proactive renewal: a fresh token and key once a day, at a quiet hour, instead of waiting for PIA to expire
-        # the key mid-day (the watchdog would catch that too, but only after a few minutes of dead tunnel).
-        systemd.services.pia-rekey = {
-          description = "PIA daily key renewal (reconnect with a fresh token and key)";
-          serviceConfig = {
-            Type = "oneshot";
-            ExecStart = "${pkgs.systemd}/bin/systemctl try-restart pia-tunnel.service";
-          };
-        };
+        # the keys mid-day (the watchdog would catch that too, but only after a few minutes of dead tunnel).
         systemd.timers.pia-rekey = {
-          description = "Renew the PIA WireGuard key daily";
+          description = "Renew the PIA WireGuard keys daily";
           wantedBy = [ "timers.target" ];
           timerConfig = {
             OnCalendar = "*-*-* 04:30:00";

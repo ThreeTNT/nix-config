@@ -19,18 +19,29 @@ in
       agent-user
       lena-home
       lena-rbw
-      pia # PIA tunnel for the egress exit proxy only
+      pia # PIA tunnels for the egress exit proxies only
     ]);
 
-    # Measured from marigold 2026-12-01 (ping to each region's WireGuard server): CA Toronto 5.5 ms,
-    # CA Ontario 7 ms, CA Montreal 25 ms (Mexico, the old vpn-proxy pick, 65 ms).
-    host.pia = {
-      background = true; # the egress exit proxy only; the trader, bookd and the pollers stay on the home IP
-      region = [
-        "ca-toronto"
-        "ca-ontario"
-        "ca-montreal"
-      ];
+    # Three PIA exits, proxy mode (background, the default): only the egress exit proxies bound to 172.31.255.<n> leave
+    # through PIA; the trader, bookd and the pollers stay on the home IP. One region per tunnel and no fallbacks, and no
+    # region shared with another PIA host ("Regions in use" in modules/network/pia.nix: rule 6 only sees one host).
+    # Inside its region a tunnel still tries every server.
+    # Pings from Waterloo, 2026-12-05: Toronto 4-5 ms, Chicago 25 ms, New Jersey (PIA "US East") 25-27 ms.
+    # pia1 is the egress exit `marigold-pia` (egress-exit-pia.service binds 172.31.255.1); pia2 and pia3 each need an
+    # exit unit and an egress.toml entry in the weather repo.
+    host.pia.tunnels = {
+      pia1 = {
+        region = "ca-toronto";
+        sourceAddress = "172.31.255.1";
+      };
+      pia2 = {
+        region = "us-chicago";
+        sourceAddress = "172.31.255.2";
+      };
+      pia3 = {
+        region = "us-newjersey";
+        sourceAddress = "172.31.255.3";
+      };
     };
 
     users.users.lena.extraGroups = [
