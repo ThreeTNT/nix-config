@@ -2,6 +2,8 @@
   flake.modules.nixos.marigold =
     { pkgs, ... }:
     {
+      services.openssh.settings.AllowTcpForwarding = true;
+
       services.zerotierone = {
         enable = true;
         joinNetworks = [ "ebe7fbd445547591" ];
