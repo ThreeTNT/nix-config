@@ -1,6 +1,10 @@
 {
   flake.modules.nixos.fish = {
     programs.fish.enable = true;
+    # NixOS's default environment.shellAliases adds `alias ls 'ls --color=tty'` to /etc/fish/config.fish, which fish
+    # sources after ~/.config/fish/conf.d, so it would replace the eza alias in dots/fish/conf.d/lena.fish. ll and l
+    # stay: they call ls, so they go through eza too.
+    programs.fish.shellAliases.ls = null;
   };
 
   flake.modules.darwin.fish = {

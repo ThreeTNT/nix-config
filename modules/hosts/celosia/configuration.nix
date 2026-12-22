@@ -104,24 +104,34 @@ in
       };
       gpu = "nvidia";
 
-      # Three PIA exits, proxy mode (background, the default): only sockets bound to 172.31.255.<n> leave through PIA;
+      # Twelve PIA exits, proxy mode (background, the default): only sockets bound to 172.31.255.<n> leave through PIA;
       # everything else on the desktop stays on the home IP. One region per tunnel, no fallbacks, none shared with
-      # another PIA host ("Regions in use" in modules/network/pia.nix). Pings from here, 2026-12-05: Brooklyn 29-30 ms,
-      # New York 29 ms, Massachusetts (Boston) 31 ms; the closer regions are taken or are virtual locations.
-      pia.tunnels = {
-        pia1 = {
-          region = "us-brooklyn";
-          sourceAddress = "172.31.255.1";
+      # another PIA host ("Regions in use" in modules/network/pia.nix). pia1-3 are the nearest physical regions left
+      # (29-31 ms); pia4-12 are PIA virtual locations (servers elsewhere, IPs in 151.240.0.0/16, each region its own
+      # /24), nearest first, 20-26 ms. Pings from here, 2026-12-05.
+      pia.tunnels =
+        let
+          # tunnel n binds 172.31.255.<n> (its exit proxy's EXIT_SOURCE_ADDRESS); n is written out per tunnel, never
+          # taken from a position, so adding or removing one moves no other
+          tunnel = n: region: {
+            inherit region;
+            sourceAddress = "172.31.255.${toString n}";
+          };
+        in
+        {
+          pia1 = tunnel 1 "us-brooklyn"; # 29-30 ms
+          pia2 = tunnel 2 "us-new-york-city"; # 29 ms
+          pia3 = tunnel 3 "us-massachusetts"; # Boston, 31 ms
+          pia4 = tunnel 4 "us-north-carolina"; # 20 ms
+          pia5 = tunnel 5 "us-kentucky"; # 21 ms
+          pia6 = tunnel 6 "us-baltimore"; # 21 ms
+          pia7 = tunnel 7 "us-virginia"; # 21 ms
+          pia8 = tunnel 8 "us-west-virginia"; # 21 ms
+          pia9 = tunnel 9 "us-ohio"; # 26 ms
+          pia10 = tunnel 10 "us-pennsylvania"; # 26 ms
+          pia11 = tunnel 11 "us-vermont"; # 26 ms
+          pia12 = tunnel 12 "us-connecticut"; # 26 ms
         };
-        pia2 = {
-          region = "us-new-york-city";
-          sourceAddress = "172.31.255.2";
-        };
-        pia3 = {
-          region = "us-massachusetts";
-          sourceAddress = "172.31.255.3";
-        };
-      };
     };
 
     system.stateVersion = "25.11";

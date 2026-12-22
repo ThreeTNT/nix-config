@@ -1,62 +1,43 @@
-{
-  # rbw (CLI bitwarden). Its config.json is written at system activation from lena's
-  # home-manager sops secrets, so this is a NixOS module rather than a home-manager one.
-  flake.modules.nixos.lena-rbw =
-    { pkgs, config, ... }:
-    let
-      hm = config.home-manager.users.lena;
-      cfg_dir = hm.xdg.configHome;
-      email-path = hm.sops.secrets.email.path;
-      bw-url-path = hm.sops.secrets.bw-url.path;
-    in
+let
+  # rbw (CLI bitwarden), with its config.json rendered from lena's secrets by her
+  # home-manager sops-nix. That only has the secrets once she's logged in (a user
+  # service decrypts them into /run/user/<uid>, which a reboot empties), so the
+  # file can't be written at system activation: it came out with empty values on
+  # every boot. Each platform links the rendered file to where rbw looks for it.
+  rbwHome =
+    { config, pkgs, ... }:
     {
-      home-manager.users.lena.home.packages = with pkgs; [
+      home.packages = with pkgs; [
         rbw
         pinentry-tty
       ];
 
-      system.activationScripts.rbw-setup = {
-        deps = [ "setupSecrets" ];
-        text = ''
-          mkdir -p ${cfg_dir}/rbw
-          echo "{
-            \"email\": \"$(cat ${email-path})\",
-            \"base_url\": \"$(cat ${bw-url-path})\",
-            \"pinentry\": \"${pkgs.pinentry-tty}/bin/pinentry\"
-          }" > ${cfg_dir}/rbw/config.json
-          chmod 700 ${cfg_dir}/rbw
-          chmod 600 ${cfg_dir}/rbw/config.json
-          chown -R lena:users ${cfg_dir}/rbw
-        '';
+      sops.templates."rbw-config.json".content = builtins.toJSON {
+        email = config.sops.placeholder.email;
+        base_url = config.sops.placeholder.bw-url;
+        pinentry = "${pkgs.pinentry-tty}/bin/pinentry";
       };
     };
 
-  flake.modules.darwin.lena-rbw =
-    { pkgs, lib, config, ... }:
-    let
-      # NB: relative path (no leading /), as in the legacy module; activation runs from /
-      cfg_dir = "Users/lena/Library/Application\\ Support";
-      hm = config.home-manager.users.lena;
-      email-path = hm.sops.secrets.email.path;
-      bw-url-path = hm.sops.secrets.bw-url.path;
-    in
-    {
-      home-manager.users.lena.home.packages = with pkgs; [
-        rbw
-        pinentry-tty
-      ];
+  renderedConfig =
+    config: config.lib.file.mkOutOfStoreSymlink config.sops.templates."rbw-config.json".path;
+in
+{
+  flake.modules.nixos.lena-rbw = {
+    home-manager.users.lena =
+      { config, ... }:
+      {
+        imports = [ rbwHome ];
+        xdg.configFile."rbw/config.json".source = renderedConfig config;
+      };
+  };
 
-      # after home-manager's activation, which is what decrypts the secrets read here
-      system.activationScripts.postActivation.text = lib.mkAfter ''
-        mkdir -p ${cfg_dir}/rbw
-        echo "{
-          \"email\": \"$(cat ${email-path})\",
-          \"base_url\": \"$(cat ${bw-url-path})\",
-          \"pinentry\": \"${pkgs.pinentry-tty}/bin/pinentry\"
-        }" > ${cfg_dir}/rbw/config.json
-        chmod 700 ${cfg_dir}/rbw
-        chmod 600 ${cfg_dir}/rbw/config.json
-        chown -R lena ${cfg_dir}/rbw
-      '';
-    };
+  flake.modules.darwin.lena-rbw = {
+    home-manager.users.lena =
+      { config, ... }:
+      {
+        imports = [ rbwHome ];
+        home.file."Library/Application Support/rbw/config.json".source = renderedConfig config;
+      };
+  };
 }

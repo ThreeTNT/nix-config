@@ -22,13 +22,14 @@ in
       pia # PIA tunnels for the egress exit proxies only
     ]);
 
-    # Three PIA exits, proxy mode (background, the default): only the egress exit proxies bound to 172.31.255.<n> leave
+    # Five PIA exits, proxy mode (background, the default): only the egress exit proxies bound to 172.31.255.<n> leave
     # through PIA; the trader, bookd and the pollers stay on the home IP. One region per tunnel and no fallbacks, and no
     # region shared with another PIA host ("Regions in use" in modules/network/pia.nix: rule 6 only sees one host).
     # Inside its region a tunnel still tries every server.
-    # Pings from Waterloo, 2026-12-05: Toronto 4-5 ms, Chicago 25 ms, New Jersey (PIA "US East") 25-27 ms.
-    # pia1 is the egress exit `marigold-pia` (egress-exit-pia.service binds 172.31.255.1); pia2 and pia3 each need an
-    # exit unit and an egress.toml entry in the weather repo.
+    # Pings from Waterloo, 2026-12-05: Toronto 4-5 ms, Chicago 25 ms, New Jersey (PIA "US East") 25-27 ms. pia4 and
+    # pia5 are PIA virtual locations (servers elsewhere, IPs in 151.240.0.0/16), 27 ms each from celosia.
+    # pia1 is the egress exit `marigold-pia` (egress-exit-pia.service binds 172.31.255.1); pia2-5 each need an exit unit
+    # and an egress.toml entry in the weather repo.
     host.pia.tunnels = {
       pia1 = {
         region = "ca-toronto";
@@ -41,6 +42,14 @@ in
       pia3 = {
         region = "us-newjersey";
         sourceAddress = "172.31.255.3";
+      };
+      pia4 = {
+        region = "us-wilmington";
+        sourceAddress = "172.31.255.4";
+      };
+      pia5 = {
+        region = "us-indiana";
+        sourceAddress = "172.31.255.5";
       };
     };
 

@@ -33,16 +33,25 @@
 #      are compared by IP, since two regions can list the same server (ca_ontario and ca_ontario-so did on
 #      2026-12-04). This holds within one host only: tunnels on different hosts don't see each other's claims, so
 #      every PIA host gets regions of its own (see "Regions in use"). And a distinct server is not quite a distinct
-#      exit IP: the IP a tunnel leaves from is not its server's (2026-12-05: different on all nine tunnels, on
-#      Chicago's not even the same network), so check the exit IPs themselves after a change (below).
+#      exit IP: the IP a tunnel leaves from is not its server's, and PIA picks it anew on every connect from a pool
+#      the region's servers share (2026-12-05: Brooklyn's three servers all left from 147.90.241.x, and one New York
+#      server from 72.9.255.165, then 158.173.185.174). Two tunnels in one region would collide sooner or later, so
+#      it's one region per tunnel; check the exit IPs themselves after a change (below).
 #
-# Regions in use: one per tunnel, no fallbacks, disjoint across hosts, and no two sharing a server in the 2026-12-05
-# server list. Keep it that way, and this list current, when adding a tunnel or a host:
-#   marigold          pia1 ca-toronto    pia2 us-chicago        pia3 us-newjersey
-#   offsite-poller-1  pia1 ca-montreal   pia2 ca-ontario        pia3 us-washington-dc
-#   celosia           pia1 us-brooklyn   pia2 us-new-york-city  pia3 us-massachusetts
+# Regions in use: one per tunnel, no fallbacks, disjoint across hosts, and no two sharing a server or an exit pool
+# (checked 2026-12-05 with pia-probe). Keep it that way, and this list current, when adding a tunnel or a host:
+#   marigold          pia1 ca-toronto         pia2 us-chicago        pia3 us-newjersey      pia4 us-wilmington
+#                     pia5 us-indiana
+#   offsite-poller-1  pia1 ca-montreal        pia2 ca-ontario        pia3 us-washington-dc  pia4 us-michigan
+#                     pia5 us-rhode-island
+#   celosia           pia1 us-brooklyn        pia2 us-new-york-city  pia3 us-massachusetts  pia4 us-north-carolina
+#                     pia5 us-kentucky        pia6 us-baltimore      pia7 us-virginia       pia8 us-west-virginia
+#                     pia9 us-ohio            pia10 us-pennsylvania  pia11 us-vermont       pia12 us-connecticut
 # Left out because they share servers with a region above: ca-ontario-so (ca-ontario), us-streaming (us-newjersey).
-# Exit IPs, on every PIA host, all distinct: for n in 1 2 3; do curl --interface 172.31.255.$n https://api.ipify.org; done
+# Still free nearby (virtual, 27 ms): us-wisconsin, us-maine, us-new-hampshire.
+# Exit IPs, on every PIA host, all distinct:
+#   for a in $(ip -4 -o addr | awk '$2 ~ /^pia-/ {sub("/32", "", $4); print $4}'); do
+#     curl -s --interface $a https://api.ipify.org; echo; done
 #
 # Why a fixed sourceAddress plus SNAT: PIA hands out a new peer_ip with every key, but EXIT_SOURCE_ADDRESS has to be
 # a fixed IP literal. So each interface carries a fixed private address (its sourceAddress), and packets leaving it

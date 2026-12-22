@@ -12,4 +12,5 @@ status is-interactive; and begin
     command -v ff >/dev/null 2>&1 && ff
 
     alias claude "nix run github:NixOS/nixpkgs/nixos-unstable#claude-code --impure --"
+    alias ls "eza --group-directories-first --icons=auto"
 end

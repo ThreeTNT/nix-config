@@ -111,8 +111,22 @@
           {
             name = "markdown";
             soft-wrap.enable = true;
+            language-servers = [ "mpls" ];
           }
         ];
+
+        # Live markdown preview in the browser; opens on the first markdown buffer.
+        languages.language-server.mpls = {
+          command = lib.getExe pkgs.mpls;
+          args = [
+            "--theme"
+            theme-nm
+            "--code-style"
+            theme-nm
+            "--enable-emoji"
+            "--enable-footnotes"
+          ];
+        };
       };
 
       catppuccin.helix.enable = true;

@@ -8,20 +8,32 @@ Host dads-infra
   HostName 192.168.193.29
   ProxyJump marigold
 
+Host dads-rtx6000d
+  User root
+  HostName 192.168.193.33
+  ProxyJump marigold
+
+# Waterloo shit
 Host uwcs
   HostName linux.student.cs.uwaterloo.ca
-  User z366zhu
 
 Host hfcs
-  AddressFamily inet
   HostName hfcs.csclub.uwaterloo.ca
-  User z366zhu
 
 Host neotame
-  AddressFamily inet
   HostName neotame.csclub.uwaterloo.ca
-  User z366zhu
   
+Host tiramisu
+  ProxyJump neotame
+  HostName tiramisu.csclub.uwaterloo.ca
+  
+Match host *.uwaterloo.ca
+  User z366zhu
+
+Match host *.csclub.uwaterloo.ca
+  AddressFamily inet
+
+# My stuff
 Host mac
   HostName hibiscus
 
@@ -30,5 +42,3 @@ Host pc
 
 Host rpi
   HostName octoprint.local
-
-
