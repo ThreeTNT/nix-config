@@ -37,6 +37,7 @@ in
       obsidian
       vscode
       firefox
+      nextcloud
     ];
 
     system.stateVersion = 5;
