@@ -23,9 +23,12 @@
 #      resolv.conf/resolved are left alone.
 #   4. Tailscale is untouched. Its rules (5210-5270, table 52) are left alone, and the WireGuard endpoint traffic
 #      itself goes out through the main table like everything else.
-#   5. Keys renew themselves. Every connect fetches a fresh token and registers a fresh ephemeral key (addKey,
-#      PIA's manual-connections pattern). pia-watchdog reconnects a tunnel when its handshake goes stale (the key
-#      expired or the server dropped it), and pia-rekey renews every tunnel daily, one after another.
+#   5. Keys renew themselves. Every connect registers a fresh ephemeral key (addKey, PIA's manual-connections pattern).
+#      pia-watchdog reconnects a tunnel when its handshake goes stale (the key expired or the server dropped it), and
+#      pia-rekey renews every tunnel daily, one after another. The host logs in once a day for all of them (pia-token):
+#      PIA refuses an account's logins (429) after some 20 in an hour, for about an hour, and with one login a tunnel
+#      the 22 tunnels of three hosts passed that nearly every night (2026-12-17 to 12-29: a host or two without PIA from
+#      04:35 to 05:35). No tunnel is touched before the new token is there.
 #   6. One server per tunnel. egressd counts each exit as one per-IP allowance, so two tunnels behind one PIA server
 #      would make it plan for twice what the vendors allow. A tunnel takes the first server (its regions in preference
 #      order, each region's servers in the server list's order) that no sibling tunnel on this host holds. The claims
@@ -207,6 +210,47 @@
         done
       '';
 
+      # Prints the host's token (rule 5): the one in /run/pia/token (root's only) while it is good for some hours more (PIA's
+      # live 24 h), else a new one; `pia-token new` always logs in. After a refusal nobody on this host asks for 10 min:
+      # twelve tunnels retrying every 2 min would keep the account refused.
+      piaToken = pkgs.writeShellScriptBin "pia-token" ''
+        export PATH="${binPath}:$PATH"
+        set -euo pipefail
+        mkdir -p /run/pia
+        cd /run/pia
+        umask 077
+        age() { echo $(($(date +%s) - $(stat -c %Y "$1" 2>/dev/null || echo 0))); }
+
+        exec 9>token.lock
+        flock -w 120 9 || { echo "pia-token: timed out waiting for another login" >&2; exit 1; }
+        if [[ "''${1:-}" != new ]] && (($(age token) < 20 * 3600)); then
+          cat token
+          exit
+        fi
+        if (($(age token.refused) < 600)); then
+          echo "pia-token: PIA refused a login less than 10 min ago, not asking again yet" >&2
+          exit 1
+        fi
+        eval "$(${piaReadCreds}/bin/pia-read-creds)"
+        if [[ "$username" == CHANGEME* ]]; then
+          echo "pia-token: credentials are still placeholders: run pia-secrets-edit on ${hostName}" >&2
+          exit 1
+        fi
+        failed=0
+        answer=$(curl -fsS --max-time 25 --location --request POST \
+          https://www.privateinternetaccess.com/api/client/v2/token \
+          --form-string "username=$username" --form-string "password=$password") || failed=$?
+        if ((failed)); then
+          if ((failed == 22)); then touch token.refused; fi # curl's word for an HTTP error
+          echo "pia-token: login failed (429: too many logins of the account, over within the hour; 401: the credentials)" >&2
+          exit 1
+        fi
+        jq -er .token <<<"$answer" > token.new
+        mv token.new token
+        rm -f token.refused
+        cat token
+      '';
+
       # A tunnel's policy plumbing that has to exist even while it is down: its source rule, plus an unreachable default
       # in its table. While the tunnel is down, its sourceAddress traffic hits `unreachable` and doesn't fall through
       # to the main table (and so to the home IP). Idempotent.
@@ -245,9 +289,8 @@
         fi
       '';
 
-      # Runs as root in ExecStartPre of pia-tunnel-<name>: auth, then serverlist, then a server no sibling holds (rule
-      # 6), then addKey, then /etc/wireguard/pia-<name>.conf plus its SNAT ruleset. Ephemeral keys and a fresh token
-      # every time (PIA tokens live 24h; none is cached).
+      # Runs as root in ExecStartPre of pia-tunnel-<name>: the host's token, then serverlist, then a server no sibling
+      # holds (rule 6), then addKey, then /etc/wireguard/pia-<name>.conf plus its SNAT ruleset. Ephemeral keys every time.
       mkGenerateConf =
         t:
         let
@@ -282,19 +325,10 @@
               export PATH="${binPath}:$PATH"
               set -euo pipefail
 
-              eval "$(${piaReadCreds}/bin/pia-read-creds)"
-              if [[ "$username" == CHANGEME* ]]; then
-                echo "pia-${t.name}: credentials are still placeholders: run pia-secrets-edit on ${hostName}" >&2
-                exit 1 # normally unreachable: ExecCondition (piaHasCreds) skips the start first
-              fi
-
               # leftovers from an unclean stop (crash, kill -9): wg-quick up refuses an existing interface
               ip link del ${t.iface} 2>/dev/null || true
               ${fullTunnelCleanup}
-              token=$(curl -fsS --max-time 25 --location --request POST \
-                https://www.privateinternetaccess.com/api/client/v2/token \
-                --form-string "username=$username" --form-string "password=$password" | jq -er .token) \
-                || { echo "pia-${t.name}: token fetch failed (bad credentials?)" >&2; exit 1; }
+              token=$(${piaToken}/bin/pia-token) || { echo "pia-${t.name}: no token" >&2; exit 1; }
 
               servers=$(curl -fsS --max-time 25 --compressed -H 'Accept: application/json' \
                 https://serverlist.piaservers.net/vpninfo/servers/v6 | head -n1) \
@@ -426,23 +460,13 @@
             set -u
             [[ $EUID == 0 ]] || exec sudo "$0" "$@"
 
-            eval "$(${piaReadCreds}/bin/pia-read-creds)" \
-              || { echo "pia-probe: cannot read secrets" >&2; exit 1; }
-            if [[ "$username" == CHANGEME* ]]; then
-              echo "pia-probe: set real credentials first (pia-secrets-edit)" >&2
-              exit 1
-            fi
-
             regions=("$@")
             [[ $# -gt 0 ]] || regions=(${lib.escapeShellArgs allRegions} us-east)
 
             tmp=$(mktemp -d)
             trap 'wg-quick down "$tmp/piaprobe.conf" >/dev/null 2>&1; rm -rf "$tmp"' EXIT
 
-            token=$(curl -fsS --max-time 25 --location --request POST \
-              https://www.privateinternetaccess.com/api/client/v2/token \
-              --form-string "username=$username" --form-string "password=$password" | jq -er .token) \
-              || { echo "pia-probe: token fetch failed" >&2; exit 1; }
+            token=$(${piaToken}/bin/pia-token) || { echo "pia-probe: no token" >&2; exit 1; }
             servers=$(curl -fsS --max-time 25 --compressed -H 'Accept: application/json' \
               https://serverlist.piaservers.net/vpninfo/servers/v6 | head -n1) \
               || { echo "pia-probe: serverlist fetch failed" >&2; exit 1; }
@@ -525,6 +549,7 @@
 
         SOPS_AGE_KEY_FILE="$key" ${pkgs.sops}/bin/sops ${secretsFile}
 
+        rm -f /run/pia/token /run/pia/token.refused # the old account's
         echo "pia: secrets updated, restarting the tunnels"
         systemctl restart ${lib.escapeShellArgs tunnelUnits} 2>/dev/null || true
         echo "pia: check: journalctl -u 'pia-tunnel-*' -f"
@@ -698,12 +723,17 @@
               };
             };
 
-            # one tunnel at a time, so the host's PIA exits don't all drop out together
+            # one tunnel at a time, so the host's PIA exits don't all drop out together; without a new token none is touched,
+            # and it tries again
             pia-rekey = {
-              description = "PIA daily key renewal (reconnect each tunnel with a fresh token and key)";
+              description = "PIA daily key renewal (a new token, then reconnect each tunnel with a fresh key)";
               serviceConfig = {
                 Type = "oneshot";
+                Restart = "on-failure";
+                RestartSec = "15min";
                 ExecStart = pkgs.writeShellScript "pia-rekey" ''
+                  ${piaToken}/bin/pia-token new > /dev/null \
+                    || { echo "pia-rekey: no new token: the tunnels keep their keys, trying again in 15 min" >&2; exit 1; }
                   for u in ${lib.escapeShellArgs tunnelUnits}; do
                     ${pkgs.systemd}/bin/systemctl try-restart "$u" \
                       || echo "pia: $u: rekey failed (pia-watchdog retries)" >&2
