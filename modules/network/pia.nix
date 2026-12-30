@@ -42,16 +42,17 @@
 #      it's one region per tunnel; check the exit IPs themselves after a change (below).
 #
 # Regions in use: one per tunnel, no fallbacks, disjoint across hosts, and no two sharing a server or an exit pool
-# (checked 2026-12-05 with pia-probe). Keep it that way, and this list current, when adding a tunnel or a host:
-#   marigold          pia1 ca-toronto         pia2 us-chicago        pia3 us-newjersey      pia4 us-wilmington
-#                     pia5 us-indiana
-#   offsite-poller-1  pia1 ca-montreal        pia2 ca-ontario        pia3 us-washington-dc  pia4 us-michigan
-#                     pia5 us-rhode-island
-#   celosia           pia1 us-brooklyn        pia2 us-new-york-city  pia3 us-massachusetts  pia4 us-north-carolina
-#                     pia5 us-kentucky        pia6 us-baltimore      pia7 us-virginia       pia8 us-west-virginia
+# (server lists compared 2026-12-30). marigold and offsite-poller-1 get the closest regions, split so both stay low;
+# celosia gets any that are still usable. Keep it that way, and this list current, when adding a tunnel or a host:
+#   marigold          pia1 ca-toronto         pia2 us-west-virginia  pia3 us-newjersey      pia4 us-baltimore
+#                     pia5 us-virginia        pia6 us-north-carolina pia7 us-kentucky
+#   offsite-poller-1  pia1 ca-montreal        pia2 ca-ontario        pia3 us-chicago        pia4 us-wisconsin
+#                     pia5 us-north-dakota    pia6 us-minnesota      pia7 us-massachusetts
+#   celosia           pia1 us-brooklyn        pia2 us-new-york-city  pia3 us-maine          pia4 us-new-hampshire
 #                     pia9 us-ohio            pia10 us-pennsylvania  pia11 us-vermont       pia12 us-connecticut
 # Left out because they share servers with a region above: ca-ontario-so (ca-ontario), us-streaming (us-newjersey).
-# Still free nearby (virtual, 27 ms): us-wisconsin, us-maine, us-new-hampshire.
+# Still free nearby: us-iowa, us-missouri, us-nebraska, us-michigan, us-rhode-island, us-wilmington, us-indiana (virtual,
+# 21-24 ms), us-washington-dc (26 ms).
 # Exit IPs, on every PIA host, all distinct:
 #   for a in $(ip -4 -o addr | awk '$2 ~ /^pia-/ {sub("/32", "", $4); print $4}'); do
 #     curl -s --interface $a https://api.ipify.org; echo; done
