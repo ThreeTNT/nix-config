@@ -11,13 +11,30 @@
       # At build time it sed-patches one line in the WorkspaceSwitcher QML to filter out any
       # workspace named "scratch" (used by nscratch). The sed no-ops if the line changes
       # upstream - the patch just stops applying instead of breaking the build.
-      dmsShellNoScratchWs =
+      #
+      # Keep Awake (the bar/control center toggle) is patched to only hold off suspend: the
+      # screen still turns off and the session still locks on the normal idle timeouts.
+      # Upstream it stops all three, once in IdleService's timers and once through a Wayland
+      # idle inhibitor on the bar. Apps that inhibit idle themselves (video players) still
+      # keep the screen on. In IdleService the local suspendTimeout shadows the property, so
+      # one replacement covers all three timers. If a line changes upstream the build prints a
+      # warning and Keep Awake goes back to keeping the screen on and unlocked.
+      dmsShellPatched =
         inputs.dms.packages.${pkgs.stdenv.hostPlatform.system}.dms-shell.overrideAttrs
           (old: {
             postInstall = (old.postInstall or "") + ''
               chmod -R u+w $out/share/quickshell/dms
               sed -i 's|workspaces = workspaces.slice().sort((a, b) => a.idx - b.idx);|workspaces = workspaces.slice().sort((a, b) => a.idx - b.idx).filter(ws => ws.name !== "scratch");|' \
                 $out/share/quickshell/dms/Modules/DankBar/Widgets/WorkspaceSwitcher.qml
+
+              substituteInPlace $out/share/quickshell/dms/Services/IdleService.qml \
+                --replace-warn \
+                  'const base = enabled && !SessionService.idleInhibited && !externalInhibitActive;' \
+                  'const suspendTimeout = SessionService.idleInhibited ? 0 : root.suspendTimeout; const base = enabled && !externalInhibitActive;'
+              substituteInPlace $out/share/quickshell/dms/Modules/DBar/DBarWindow.qml \
+                --replace-warn \
+                  'enabled: SessionService.idleInhibited || IdleService.externalInhibitActive' \
+                  'enabled: IdleService.externalInhibitActive'
             '';
           });
 
@@ -80,7 +97,7 @@
 
       programs.dank-material-shell = {
         enable = true;
-        package = dmsShellNoScratchWs;
+        package = dmsShellPatched;
         systemd = {
           enable = true;
           restartIfChanged = true;
